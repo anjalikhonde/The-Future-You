@@ -2,7 +2,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Play } from 'lucide-react';
-import type { PlayLevel } from '@/data/playLevels';
+import { getTaskTypeLabel, formatTaskDuration, type PlayLevel } from '@/data/playLevels';
 
 interface LevelIntroModalProps {
   level: PlayLevel | null;
@@ -28,6 +28,22 @@ export function LevelIntroModal({ level, open, onClose, onStart }: LevelIntroMod
             </DialogHeader>
 
             <div className="space-y-4">
+              {/* Bot Task — the level's video-upload challenge */}
+              {level.task && (
+                <div className="rounded-2xl bg-amber-500/5 border border-amber-500/30 p-4">
+                  <div className="flex items-center justify-center gap-2">
+                    <span className="text-lg" aria-hidden="true">🤖</span>
+                    <p className="text-xs font-bold uppercase tracking-wide text-amber-600">The Bot Task</p>
+                  </div>
+                  <p className="text-center font-bold text-lg mt-2">{level.task.title}</p>
+                  <p className="text-center text-sm text-muted-foreground mt-1 leading-relaxed">"{level.task.instruction}"</p>
+                  <div className="flex flex-wrap gap-2 justify-center mt-3">
+                    <Badge variant="outline">{getTaskTypeLabel(level.task.type)}</Badge>
+                    <Badge variant="outline">~{formatTaskDuration(level.task.durationSec)} task</Badge>
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-2xl bg-muted/50 border p-4">
                 <p className="text-sm font-semibold text-foreground/90">Your mission:</p>
                 <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{level.prompt}</p>

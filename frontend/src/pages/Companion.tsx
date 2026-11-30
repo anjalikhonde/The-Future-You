@@ -9,7 +9,8 @@ import { HabitTracker } from '@/components/companion/HabitTracker';
 import { GoalsAndAnchors } from '@/components/companion/GoalsAndAnchors';
 import { MemoriesList } from '@/components/companion/MemoriesList';
 import { Button } from '@/components/ui/button';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { getLevelById } from '@/data/playLevels';
 import { 
   Sparkles, 
   MessageSquare, 
@@ -24,6 +25,9 @@ import {
 
 export default function Companion() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const taskId = searchParams.get('task');
+  const task = taskId ? getLevelById(taskId)?.task ?? null : null;
   const [context, setContext] = useState<UserContext>({
     name: 'User',
     bio: '',
@@ -33,19 +37,20 @@ export default function Companion() {
     habitSummary: 'Loading...',
     recentScores: null,
     memories: [],
+    task: null,
   });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('chat');
 
   useEffect(() => {
     loadContext();
-  }, [user]);
+  }, [user, taskId]);
 
   const loadContext = async () => {
     if (!user) return;
     try {
       setLoading(true);
-      const ctx = await assembleClientContext(user.id);
+      const ctx = await assembleClientContext(user.id, task);
       setContext(ctx);
     } catch (err) {
       console.error('Error loading context for companion:', err);

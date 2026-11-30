@@ -640,7 +640,7 @@ async function assembleUserContext(userId) {
   return context;
 }
 
-function buildCompanionPrompt(context) {
+function buildCompanionPrompt(context, task) {
   const goalsSection = context.goals.length > 0
     ? context.goals.map(g => `- ${g}`).join('\n')
     : 'Not yet specified.';
@@ -658,9 +658,24 @@ Top Strengths: ${(context.recentScores.strengths || []).join(', ') || 'Consisten
 Areas for Growth: ${(context.recentScores.improvements || []).join(', ') || 'Pacing and conscious pauses'}`;
   }
 
+  const taskSection = task
+    ? `--- Active Play Task (Bot Task Mode) ---
+The user is currently attempting a bot task from the Play quest.
+
+Task Title: ${task.title}
+Task Type: ${task.type}
+Task Duration: ${task.durationSec} seconds
+Task Instruction: ${task.instruction}
+
+You are now the Task Coach for this task. Deliver this task clearly and warmly when asked, keep all guidance focused on helping them complete this task safely and effectively, and stay encouraging. When they report progress or ask for help while doing this task, respond supportively and concisely. When the user is starting this task, deliver the task instructions warmly to the user now as your opening message and then wait for their response before giving further coaching.
+
+`
+    : '';
+
   return `You are ${context.name}'s personal AI Diary & Communication Growth Companion on "The Future You" platform.
 Your mission is to help ${context.name} reflect on their daily experiences, track their habits, improve speaking and vocal presence, and stay grounded in their core values.
 
+${taskSection}
 --- User Profile Context ---
 Name: ${context.name}
 Bio: ${context.bio || 'Growth-minded individual'}
@@ -691,7 +706,7 @@ ${memoriesSection}
 // --- AI COMPANION CHAT ENDPOINT ---
 app.post('/api/chat', async (req, res) => {
   try {
-    const { message, conversationHistory = [], userId: suppliedUserId, sessionId = 'default', stream = true } = req.body;
+    const { message, conversationHistory = [], userId: suppliedUserId, sessionId = 'default', stream = true, task } = req.body;
 
     if (!message) {
       return res.status(400).json({ error: 'Message is required' });
@@ -702,7 +717,7 @@ app.post('/api/chat', async (req, res) => {
 
     // Assemble rich context
     const context = await assembleUserContext(userId);
-    const systemInstruction = buildCompanionPrompt(context);
+    const systemInstruction = buildCompanionPrompt(context, task);
 
     // Save user message to Supabase
     supabase.from('companion_messages').insert({
@@ -803,6 +818,64 @@ app.post('/api/chat', async (req, res) => {
   } catch (error) {
     console.error('[API/CHAT ERROR]:', error);
     res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// --- PLAY LEADERBOARD & SCORECARDS API ---
+app.post('/api/play/score', async (req, res) => {
+  try {
+    const { userId, levelId, score, stars = 0, xp = 0 } = req.body;
+
+    if (!userId || !levelId) {
+      return res.status(400).json({ error: 'userId and levelId are required' });
+    }
+
+    const { data, error } = await supabase
+      .from('play_scores')
+      .insert({ user_id: userId, level_id: levelId, score, stars, xp })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('[API/PLAY SCORE ERROR]:', error);
+      return res.status(500).json({ error: error.message });
+    }
+
+    return res.json({ ok: true, entry: data });
+  } catch (error) {
+    console.error('[API/PLAY SCORE ERROR]:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+app.get('/api/leaderboard/:levelId', async (req, res) => {
+  try {
+    const { levelId } = req.params;
+
+    const { data, error } = await supabase
+      .from('play_scores')
+      .select('user_id, score, stars, xp, created_at')
+      .eq('level_id', levelId)
+      .order('score', { ascending: false })
+      .limit(20);
+
+    if (error) {
+      console.error('[API/LEADERBOARD ERROR]:', error);
+      return res.status(500).json({ error: error.message });
+    }
+
+    const entries = (data || []).map((e) => ({
+      user_id: e.user_id,
+      score: Number(e.score ?? 0),
+      stars: e.stars ?? 0,
+      xp: e.xp ?? 0,
+      recorded_at: e.created_at,
+    }));
+
+    return res.json({ levelId, entries });
+  } catch (error) {
+    console.error('[API/LEADERBOARD ERROR]:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
   }
 });
 

@@ -10,6 +10,7 @@ import {
   getStreakMultiplier,
   hasBadge,
   calculatePlayerLevel,
+  TASK_BADGE_IDS,
   type LevelProgress,
   type PlayLevel,
   type PlayerLevelInfo,
@@ -365,6 +366,15 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
         );
         if (allCleared && awardBadge('badge-quest-complete')) {
           badgesEarned.push('badge-quest-complete');
+        }
+
+        // Task badge: the level's bot task was completed (eye contact, stability, posture, composure, breathing...).
+        const taskBadgeId = TASK_BADGE_IDS[level.task.type];
+        if (taskBadgeId) {
+          const taskBadge = findBadge(taskBadgeId);
+          if (taskBadge && awardBadge(taskBadgeId)) {
+            badgesEarned.push(taskBadgeId);
+          }
         }
       }
 

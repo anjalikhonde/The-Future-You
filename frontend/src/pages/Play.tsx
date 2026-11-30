@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '@/components/Layout';
 import { LevelPath } from '@/components/play/LevelPath';
@@ -12,19 +12,42 @@ import {
   type PlayLevel,
 } from '@/data/playLevels';
 import { usePlay } from '@/contexts/PlayContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { Trophy, Zap, Flame, Shield, CheckCircle2, Lock, ArrowRight, Award } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { api } from '@/lib/api';
 
 export default function Play() {
   const { xp, badges, badgeDates, streak, playerLevel, allBadges, getStatus, progress } = usePlay();
+  const { user } = useAuth();
   const [introLevel, setIntroLevel] = useState<PlayLevel | null>(null);
   const navigate = useNavigate();
 
   const currentLevel = getNextPlayableLevel(progress);
+
+  // Community leaderboard for the current level
+  const [leaderboard, setLeaderboard] = useState<Array<{ user_id: string; score: number; stars: number; xp: number; recorded_at?: string }>>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+
+  useEffect(() => {
+    const loadLeaderboard = async () => {
+      const level = getNextPlayableLevel(progress);
+      try {
+        setLeaderboardLoading(true);
+        const entries = await api.fetchLeaderboard(level.id);
+        setLeaderboard(entries);
+      } catch {
+        setLeaderboard([]);
+      } finally {
+        setLeaderboardLoading(false);
+      }
+    };
+    loadLeaderboard();
+  }, [progress]);
 
   const handleStart = (level: PlayLevel) => {
     setIntroLevel(null);
@@ -157,10 +180,58 @@ export default function Play() {
             <div className="text-center max-w-lg mx-auto mb-6">
               <h2 className="text-2xl font-bold">10-Level Challenge Quest</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Each level builds a new communication muscle. Clear the benchmark score to unlock the next challenge.
+                Each level is a bot task: the AI bot gives you a physical speaking task (eye contact, stability, posture, composure) to complete through video. Clear the benchmark score to unlock the next challenge.
               </p>
             </div>
             <LevelPath onSelectLevel={setIntroLevel} />
+
+            {/* Community Leaderboard — compare with other speakers */}
+            <Card className="mt-8">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Trophy className="h-5 w-5 text-amber-500" /> Community Leaderboard
+                </CardTitle>
+                <CardDescription>
+                  How you stack against other speakers on Level {currentLevel.level}: {currentLevel.task.title}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {leaderboardLoading ? (
+                  <p className="text-sm text-muted-foreground py-4 text-center">Loading leaderboard…</p>
+                ) : leaderboard.length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-4 text-center">
+                    No scores yet — be the first to clear this level and claim the top spot! 🚀
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {leaderboard.slice(0, 5).map((entry, idx) => {
+                      const isMe = user?.id && entry.user_id === user.id;
+                      return (
+                        <div
+                          key={`${entry.user_id}-${idx}`}
+                          className={`flex items-center justify-between rounded-xl px-4 py-2.5 text-sm font-medium border ${
+                            isMe ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-muted/50 border-border/60'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <span className={`font-bold w-6 ${idx < 3 ? 'text-amber-500' : 'text-muted-foreground'}`}>
+                              {idx + 1}
+                            </span>
+                            <span className={isMe ? 'font-bold text-foreground' : 'text-foreground/90'}>
+                              {isMe ? 'You' : entry.user_id.slice(0, 8)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {entry.stars > 0 && <Badge variant="outline" className="text-amber-600 border-amber-500/40">★ {entry.stars}</Badge>}
+                            <span className="font-bold">{entry.score}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* TAB 2: 10 Player Mastery Ranks */}

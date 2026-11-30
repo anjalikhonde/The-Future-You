@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
-import { Lock, Play, Star, Zap } from 'lucide-react';
-import { PLAY_LEVELS, getLevelStatus, type PlayLevel } from '@/data/playLevels';
+import { Lock, Play, Star, Zap, Bot } from 'lucide-react';
+import { PLAY_LEVELS, getLevelStatus, type PlayLevel, formatTaskDuration } from '@/data/playLevels';
 import { usePlay } from '@/contexts/PlayContext';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -131,6 +131,19 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
                   </div>
 
                   <p className="mt-3 text-sm text-muted-foreground leading-relaxed">{level.prompt}</p>
+
+                  {level.task && (
+                    <div className="mt-2 flex items-start gap-2 rounded-xl bg-amber-500/5 border border-amber-500/20 p-3">
+                      <Bot className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+                      <div>
+                        <p className="text-xs font-bold text-amber-700">Bot Task: {level.task.title}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">"{level.task.instruction}"</p>
+                        <p className="text-[11px] font-semibold text-amber-600 mt-1">
+                          Task type: {level.task.type.replace(/_/g, ' ')} · ~{formatTaskDuration(level.task.durationSec)} task via video
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-muted-foreground">Focus:</span>

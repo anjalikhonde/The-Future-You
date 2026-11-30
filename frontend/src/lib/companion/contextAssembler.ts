@@ -1,7 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
-import { UserContext, Habit, ReflectionMemory } from './types';
+import { UserContext, Habit, ReflectionMemory, CompanionTask } from './types';
 
-export async function assembleClientContext(userId: string): Promise<UserContext> {
+export async function assembleClientContext(userId: string, task?: CompanionTask | null): Promise<UserContext> {
   const context: UserContext = {
     name: 'User',
     bio: '',
@@ -11,6 +11,7 @@ export async function assembleClientContext(userId: string): Promise<UserContext
     habitSummary: 'No habit data recorded yet.',
     recentScores: null,
     memories: [],
+    task: task ?? null,
   };
 
   if (!userId) return context;

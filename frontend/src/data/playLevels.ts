@@ -1,6 +1,17 @@
 // Play Mode — Level System Data
 // The 10-level game ladder for the Play Mode.
 
+export type PlayTaskType = 'breathing' | 'eye_contact' | 'stability' | 'posture' | 'composure';
+
+export interface PlayTask {
+  type: PlayTaskType;
+  /** Task duration in seconds the user must complete (e.g. eye contact, stability hold). */
+  durationSec: number;
+  title: string;
+  /** The spoken task instruction the bot gives the user. */
+  instruction: string;
+}
+
 export interface PlayLevel {
   id: string;
   level: number;
@@ -10,6 +21,7 @@ export interface PlayLevel {
   emoji: string;
   difficulty: number; // 1 - 10
   prompt: string;
+  task: PlayTask; // every level is a bot task completed via video upload
   durationTargetSec: number;
   focusMetrics: string[];
   unlockAfterScore: number; // minimum overall score required to clear & unlock next
@@ -27,6 +39,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '🌬️',
     difficulty: 1,
     prompt: 'Talk about something small from your day — a moment you felt proud, scared, or grateful this week. Just speak naturally for about 20 seconds.',
+    task: {
+      type: 'breathing',
+      durationSec: 20,
+      title: 'Calm & Grounded',
+      instruction: 'Breathe slowly and keep your body completely relaxed and still for the whole take. About 20 seconds.',
+    },
     durationTargetSec: 20,
     focusMetrics: ['confidence', 'fillers'],
     unlockAfterScore: 50,
@@ -42,6 +60,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '🗣️',
     difficulty: 2,
     prompt: 'Introduce yourself: your name, what you do, and one thing you are passionate about. Keep it around 30 seconds.',
+    task: {
+      type: 'eye_contact',
+      durationSec: 30,
+      title: 'Locked In',
+      instruction: 'Hold steady eye contact with the camera while you introduce yourself. About 30 seconds.',
+    },
     durationTargetSec: 30,
     focusMetrics: ['confidence', 'clarity'],
     unlockAfterScore: 55,
@@ -57,6 +81,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '💡',
     difficulty: 3,
     prompt: 'Explain something you have learned recently in simple words that a 10-year-old could understand. Around 45 seconds.',
+    task: {
+      type: 'posture',
+      durationSec: 45,
+      title: 'Tall & Clear',
+      instruction: 'Sit tall with relaxed shoulders and explain your topic clearly for about 45 seconds.',
+    },
     durationTargetSec: 45,
     focusMetrics: ['structure', 'clarity'],
     unlockAfterScore: 60,
@@ -72,6 +102,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '💼',
     difficulty: 4,
     prompt: 'Answer the classic interview question: "Tell me about yourself." Use a simple structure: past, present, future. Around 60 seconds.',
+    task: {
+      type: 'composure',
+      durationSec: 60,
+      title: 'Cool Under Pressure',
+      instruction: 'Stay calm and grounded while delivering your elevator pitch for about 60 seconds.',
+    },
     durationTargetSec: 60,
     focusMetrics: ['confidence', 'structure'],
     unlockAfterScore: 65,
@@ -87,6 +123,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '🎯',
     difficulty: 5,
     prompt: 'Answer a curveball you do not need to be perfect for: "Why should we hire you?" or "What is your biggest weakness?" Stay calm, honest and composed. Around 60 seconds.',
+    task: {
+      type: 'stability',
+      durationSec: 60,
+      title: 'Steady Under Fire',
+      instruction: 'Stay composed and keep your body steady while answering the curveball question. About 60 seconds.',
+    },
     durationTargetSec: 60,
     focusMetrics: ['confidence', 'composure'],
     unlockAfterScore: 70,
@@ -102,6 +144,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '📖',
     difficulty: 6,
     prompt: 'Tell a short personal story using the STAR method (Situation, Task, Action, Result). Around 90 seconds.',
+    task: {
+      type: 'composure',
+      durationSec: 90,
+      title: 'Story Presence',
+      instruction: 'Tell your personal story with a calm presence and steady body for about 90 seconds.',
+    },
     durationTargetSec: 90,
     focusMetrics: ['structure', 'pacing'],
     unlockAfterScore: 75,
@@ -117,6 +165,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '🚀',
     difficulty: 7,
     prompt: 'Pitch an idea — a product, a personal goal, anything — to an audience that might say yes or no. Around 90 seconds.',
+    task: {
+      type: 'composure',
+      durationSec: 90,
+      title: 'Pitch Command',
+      instruction: 'Deliver your persuasive pitch with steady confidence for about 90 seconds.',
+    },
     durationTargetSec: 90,
     focusMetrics: ['pacing', 'confidence'],
     unlockAfterScore: 78,
@@ -132,6 +186,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '🤹',
     difficulty: 8,
     prompt: 'Speak spontaneously for about 60 seconds without any preparation — pick a topic like your dream job, your hometown or a failure, and just talk.',
+    task: {
+      type: 'composure',
+      durationSec: 60,
+      title: 'Thinking Out Loud',
+      instruction: 'Speak spontaneously for about 60 seconds — think out loud, stay calm and keep your body steady.',
+    },
     durationTargetSec: 60,
     focusMetrics: ['confidence', 'fillers', 'spontaneity'],
     unlockAfterScore: 82,
@@ -147,6 +207,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '🎤',
     difficulty: 9,
     prompt: 'Practice a high-stakes conversation you have been avoiding — negotiate a raise, push back on scope, or hold a tough boundary. Around 120 seconds.',
+    task: {
+      type: 'composure',
+      durationSec: 120,
+      title: 'Pressure Hold',
+      instruction: 'Hold your composure during a high-stakes conversation for about 120 seconds.',
+    },
     durationTargetSec: 120,
     focusMetrics: ['composure', 'pacing', 'structure'],
     unlockAfterScore: 86,
@@ -162,6 +228,12 @@ export const PLAY_LEVELS: PlayLevel[] = [
     emoji: '🏆',
     difficulty: 10,
     prompt: 'Run a mini mock interview: answer 3 classic questions back-to-back (intro, behavioral story, weakness) covering a full ~3 minute round.',
+    task: {
+      type: 'composure',
+      durationSec: 180,
+      title: 'Full Command',
+      instruction: 'Run the full mock interview task — stay calm, clear and composed — for about 180 seconds.',
+    },
     durationTargetSec: 180,
     focusMetrics: ['confidence', 'clarity', 'pacing', 'fillers', 'composure'],
     unlockAfterScore: 90,
@@ -185,6 +257,43 @@ export const computeStars = (score: number, level: PlayLevel): number => {
   if (score >= level.unlockAfterScore + 15) return 3;
   if (score >= level.unlockAfterScore + 8) return 2;
   return 1;
+};
+
+/** Duration the bot task asks the user to complete (falls back to the level target). */
+export const getTaskDurationSec = (level: PlayLevel): number => level.task?.durationSec ?? level.durationTargetSec;
+
+/** Human-friendly guidance the bot gives the user while performing the task. */
+export const getTaskGuidance = (task: PlayTask): string => {
+  switch (task.type) {
+    case 'eye_contact':
+      return 'Look directly into the camera and hold steady eye contact for the whole task.';
+    case 'stability':
+      return 'Keep your body completely still and your frame steady for the whole task.';
+    case 'posture':
+      return 'Sit tall with relaxed shoulders and stay comfortable and steady.';
+    case 'composure':
+      return 'Stay calm, grounded and relaxed for the whole task.';
+    case 'breathing':
+      return 'Breathe slowly and keep your body completely relaxed and still.';
+    default:
+      return task.instruction;
+  }
+};
+
+/** Short human label for a task type (e.g. "eye_contact" -> "Eye Contact"). */
+export const getTaskTypeLabel = (taskType: PlayTaskType): string =>
+  taskType
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+
+/** Task duration formatted for display, e.g. 90 -> "1 min 30 sec". */
+export const formatTaskDuration = (seconds: number): string => {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (mins <= 0) return `${secs} sec`;
+  if (secs === 0) return `${mins} min`;
+  return `${mins} min ${secs} sec`;
 };
 
 /** First level that is not completed yet, or the final level once everything is cleared. */
@@ -442,11 +551,19 @@ export interface GamificationBadge {
   id: string;
   title: string;
   emoji: string;
-  category: 'Level' | 'Streak' | 'Skill' | 'Milestone';
+  category: 'Level' | 'Streak' | 'Skill' | 'Milestone' | 'Task';
   rarity: 'Common' | 'Rare' | 'Epic' | 'Legendary';
   description: string;
   criteria: string;
 }
+
+export const TASK_BADGE_IDS: Record<PlayTaskType, string> = {
+  breathing: 'badge-task-breathing',
+  eye_contact: 'badge-task-eye-contact',
+  posture: 'badge-task-posture',
+  composure: 'badge-task-composure',
+  stability: 'badge-task-stability',
+};
 
 export const ALL_BADGES: GamificationBadge[] = [
   {
@@ -538,6 +655,51 @@ export const ALL_BADGES: GamificationBadge[] = [
     rarity: 'Legendary',
     description: 'Conquered the final mock interview on Level 10.',
     criteria: 'Clear Level 10 with 90+ score',
+  },
+  {
+    id: 'badge-task-breathing',
+    title: 'Zen Starter',
+    emoji: '🌬️',
+    category: 'Task',
+    rarity: 'Common',
+    description: 'Completed the breathing task on Level 1: Calm & Grounded.',
+    criteria: 'Complete a breathing bot task',
+  },
+  {
+    id: 'badge-task-eye-contact',
+    title: 'Lock In',
+    emoji: '👀',
+    category: 'Task',
+    rarity: 'Rare',
+    description: 'Held steady eye contact through the eye contact bot task on Level 2.',
+    criteria: 'Complete an eye contact bot task',
+  },
+  {
+    id: 'badge-task-posture',
+    title: 'Grounded',
+    emoji: '🧍',
+    category: 'Task',
+    rarity: 'Common',
+    description: 'Completed the posture task on Level 3: Tall & Clear.',
+    criteria: 'Complete a posture bot task',
+  },
+  {
+    id: 'badge-task-stability',
+    title: 'Rock Steady',
+    emoji: '🪨',
+    category: 'Task',
+    rarity: 'Rare',
+    description: 'Stayed steady through the stability bot task on Level 5.',
+    criteria: 'Complete a stability bot task',
+  },
+  {
+    id: 'badge-task-composure',
+    title: 'Composure Elite',
+    emoji: '😌',
+    category: 'Task',
+    rarity: 'Epic',
+    description: 'Completed a composure-focused bot task and stayed calm under pressure.',
+    criteria: 'Complete a composure bot task',
   },
   {
     id: 'badge-streak-3',

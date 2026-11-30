@@ -2,7 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { streamCompanionResponse } from '@/lib/companion/geminiClient';
-import { ChatMessage, UserContext } from '@/lib/companion/types';
+import { ChatMessage, UserContext, CompanionTask } from '@/lib/companion/types';
+import { AnimatedBotCharacter } from '@/components/companion/AnimatedBotCharacter';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
@@ -40,6 +41,12 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [savedIndex, setSavedIndex] = useState<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  const taskDeliveredKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   useEffect(() => {
     loadChatHistory();
@@ -48,6 +55,38 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isStreaming]);
+
+  const deliverTask = async (task: CompanionTask) => {
+    setMessages((prev) => [...prev, { role: 'assistant', content: '' }]);
+    let accumulated = '';
+    const stream = streamCompanionResponse(task.instruction, messagesRef.current, context, user?.id, task);
+
+    for await (const chunk of stream) {
+      accumulated += chunk;
+      setMessages((prev) => {
+        const updated = [...prev];
+        const last = updated[updated.length - 1];
+        if (last) {
+          updated[updated.length - 1] = { ...last, content: accumulated };
+        }
+        return updated;
+      });
+    }
+  };
+
+  const taskKey = context.task ? `${context.task.type}:${context.task.title}` : null;
+
+  useEffect(() => {
+    if (!taskKey || taskDeliveredKeyRef.current === taskKey) return;
+    taskDeliveredKeyRef.current = taskKey;
+
+    const task = context.task;
+    if (task) {
+      void deliverTask(task);
+    }
+    // Deliver the active bot task once per task.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskKey]);
 
   const loadChatHistory = async () => {
     if (!user) return;
@@ -97,7 +136,7 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
 
     try {
       let accumulated = '';
-      const stream = streamCompanionResponse(textToSend, messages, context, user?.id);
+      const stream = streamCompanionResponse(textToSend, messages, context, user?.id, context.task ?? undefined);
 
       for await (const chunk of stream) {
         accumulated += chunk;
@@ -245,15 +284,22 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
       <div className="flex-1 overflow-y-auto p-6 space-y-5">
         {messages.map((msg, index) => {
           const isUser = msg.role === 'user';
+          const lastMsg = messages[messages.length - 1];
+          const botSpeaking = isStreaming && lastMsg?.role === 'assistant';
+          const showAnimatedAvatar = !isUser && index === messages.length - 1;
           return (
             <div
               key={index}
               className={`flex gap-3.5 ${isUser ? 'justify-end' : 'justify-start'}`}
             >
               {!isUser && (
-                <div className="h-8 w-8 rounded-full bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 shadow-xs">
-                  <Bot className="h-4 w-4" />
-                </div>
+                showAnimatedAvatar ? (
+                  <AnimatedBotCharacter isSpeaking={botSpeaking} taskMode={!!context.task} />
+                ) : (
+                  <div className="h-8 w-8 rounded-full bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 shadow-xs">
+                    <Bot className="h-4 w-4" />
+                  </div>
+                )
               )}
 
               <div

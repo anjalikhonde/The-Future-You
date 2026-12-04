@@ -88,12 +88,11 @@ export const api = {
         return response;
     },
 
-    savePlayScore: async (data: { userId: string; levelId: string; score: number; stars?: number; xp?: number }) => {
+    savePlayScore: async (data: { userId: string; levelId: string; score: number; stars?: number; xp?: number; displayName?: string }) => {
+        const headers = await getAuthHeader();
         const response = await fetch(`${localProcessorUrl}/api/play/score`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers,
             body: JSON.stringify(data),
         });
         if (!response.ok) throw new Error('Failed to save play score');
@@ -101,15 +100,18 @@ export const api = {
     },
 
     fetchLeaderboard: async (levelId: string) => {
-        const response = await fetch(`${localProcessorUrl}/api/leaderboard/${levelId}`);
+        const headers = await getAuthHeader();
+        const response = await fetch(`${localProcessorUrl}/api/leaderboard/${levelId}`, { headers });
         if (!response.ok) throw new Error('Failed to fetch leaderboard');
         const data = await response.json();
         return (data.entries ?? []) as Array<{
             user_id: string;
+            name?: string;
             score: number;
             stars: number;
             xp: number;
             recorded_at?: string;
+            demo?: boolean;
         }>;
     },
 };

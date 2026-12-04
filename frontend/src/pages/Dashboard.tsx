@@ -196,7 +196,7 @@ const Dashboard = () => {
                 </Button>
                 <Button asChild variant="outline" className="border-white/20 bg-white/10 hover:bg-white/20 text-white font-semibold">
                   <Link to="/play">
-                    View 10 Levels
+                    View 12 Levels
                   </Link>
                 </Button>
               </div>

@@ -1,8 +1,15 @@
+import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Play } from 'lucide-react';
-import { getTaskTypeLabel, formatTaskDuration, type PlayLevel } from '@/data/playLevels';
+import { Play, Volume2, VolumeX } from 'lucide-react';
+import {
+  getGameCameraLabel,
+  getGameKindLabel,
+  formatTaskDuration,
+  type PlayLevel,
+} from '@/data/playLevels';
+import { AnimatedBotCharacter } from '@/components/companion/AnimatedBotCharacter';
 
 interface LevelIntroModalProps {
   level: PlayLevel | null;
@@ -12,8 +19,51 @@ interface LevelIntroModalProps {
 }
 
 export function LevelIntroModal({ level, open, onClose, onStart }: LevelIntroModalProps) {
+  const [isBotSpeaking, setIsBotSpeaking] = useState(false);
+  const [replayToken, setReplayToken] = useState(0);
+
+  useEffect(() => {
+    if (!open || !level?.task || typeof window === 'undefined' || !window.speechSynthesis) {
+      if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
+      setIsBotSpeaking(false);
+      return;
+    }
+    const speak = () => {
+      window.speechSynthesis.cancel();
+      const text = `${level.game.label}. ${level.task.instruction}`;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 0.96;
+      utterance.pitch = 1.0;
+      utterance.volume = 1;
+      const voices = window.speechSynthesis.getVoices();
+      const preferred =
+        voices.find((v) => /google us english/i.test(v.name)) ||
+        voices.find((v) => /samantha/i.test(v.name)) ||
+        voices.find((v) => /microsoft zira|microsoft david/i.test(v.name)) ||
+        voices.find((v) => v.lang === 'en-US') ||
+        voices.find((v) => v.lang.startsWith('en'));
+      if (preferred) utterance.voice = preferred;
+      utterance.onstart = () => setIsBotSpeaking(true);
+      utterance.onend = () => setIsBotSpeaking(false);
+      utterance.onerror = () => setIsBotSpeaking(false);
+      window.speechSynthesis.speak(utterance);
+    };
+    // Some browsers load voices async
+    if (window.speechSynthesis.getVoices().length === 0) {
+      const handler = () => { speak(); window.speechSynthesis.removeEventListener('voiceschanged', handler); };
+      window.speechSynthesis.addEventListener('voiceschanged', handler);
+      return () => window.speechSynthesis.removeEventListener('voiceschanged', handler);
+    } else {
+      speak();
+    }
+    return () => {
+      window.speechSynthesis.cancel();
+      setIsBotSpeaking(false);
+    };
+  }, [open, level?.id, replayToken]);
+
   return (
-    <Dialog open={open && !!level} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog open={open && !!level} onOpenChange={(o) => { if (!o) { window.speechSynthesis?.cancel(); onClose(); } }}>
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         {level && (
           <>
@@ -28,19 +78,42 @@ export function LevelIntroModal({ level, open, onClose, onStart }: LevelIntroMod
             </DialogHeader>
 
             <div className="space-y-4">
-              {/* Bot Task — the level's video-upload challenge */}
+              {/* Mochi introduces the level's mini-game (Duolingo-style popup) */}
               {level.task && (
-                <div className="rounded-2xl bg-amber-500/5 border border-amber-500/30 p-4">
-                  <div className="flex items-center justify-center gap-2">
-                    <span className="text-lg" aria-hidden="true">🤖</span>
-                    <p className="text-xs font-bold uppercase tracking-wide text-amber-600">The Bot Task</p>
+                <div className="rounded-2xl bg-emerald-500/5 border border-emerald-500/30 p-4">
+                  <div className="flex flex-col items-center gap-2">
+                    <div className="flex items-end gap-2">
+                      <AnimatedBotCharacter isSpeaking={isBotSpeaking} taskMode size={72} />
+                      <div className="mb-3 max-w-[190px] rounded-2xl rounded-bl-sm bg-white border border-emerald-500/30 px-3 py-2 text-left shadow-sm">
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-600">Mochi</p>
+                        <p className="text-xs text-foreground/80 leading-snug">{level.game.summary}</p>
+                      </div>
+                    </div>
+                    <p className="text-center font-bold text-lg mt-1">{level.game.label}</p>
+                    <p className="text-center text-sm text-muted-foreground mt-1 leading-relaxed">"{level.task.instruction}"</p>
                   </div>
-                  <p className="text-center font-bold text-lg mt-2">{level.task.title}</p>
-                  <p className="text-center text-sm text-muted-foreground mt-1 leading-relaxed">"{level.task.instruction}"</p>
                   <div className="flex flex-wrap gap-2 justify-center mt-3">
-                    <Badge variant="outline">{getTaskTypeLabel(level.task.type)}</Badge>
-                    <Badge variant="outline">~{formatTaskDuration(level.task.durationSec)} task</Badge>
+                    <Badge variant="outline">{getGameKindLabel(level.game.kind)}</Badge>
+                    <Badge variant="outline">{getGameCameraLabel(level.game)}</Badge>
+                    {level.game.needsMic && (
+                      <Badge variant="outline">~{formatTaskDuration(level.game.speakSeconds)} voice</Badge>
+                    )}
                   </div>
+                  <div className="flex items-center justify-center gap-2 mt-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setReplayToken((n) => n + 1)}
+                      className="text-xs"
+                    >
+                      {isBotSpeaking ? <Volume2 className="h-3.5 w-3.5 mr-1.5" /> : <VolumeX className="h-3.5 w-3.5 mr-1.5" />}
+                      {isBotSpeaking ? 'Mochi is speaking…' : 'Hear Mochi again'}
+                    </Button>
+                  </div>
+                  <p className="text-center text-[11px] text-muted-foreground mt-1">
+                    {isBotSpeaking ? 'Mochi is speaking…' : 'Tap Start to play the mini-game.'}
+                  </p>
                 </div>
               )}
 
@@ -77,7 +150,7 @@ export function LevelIntroModal({ level, open, onClose, onStart }: LevelIntroMod
                 className="w-full bg-brand-green hover:bg-brand-green/90 text-white font-bold"
                 onClick={() => onStart(level)}
               >
-                <Play className="h-4 w-4 mr-2" /> Start Level {level.level}
+                <Play className="h-4 w-4 mr-2" /> Play Level {level.level}
               </Button>
               <Button variant="outline" className="w-full" onClick={onClose}>
                 Back to Path

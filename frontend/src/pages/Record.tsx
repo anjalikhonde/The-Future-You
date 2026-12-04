@@ -566,7 +566,7 @@ const Record = () => {
                           </span>
                         ) : (
                           <span className="flex items-center justify-center gap-2">
-                            Status: In Queue
+                            Status: Preparing review
                           </span>
                         )}
                       </h3>
@@ -574,7 +574,7 @@ const Record = () => {
                       <p className="text-muted-foreground font-medium text-base sm:text-lg">
                         {processingProgress > 0 
                           ? "Analyzing video data..." 
-                          : "Waiting for available AI slot..."}
+                          : "Securing your session — this only takes a moment..."}
                       </p>
                     </div>
 
@@ -600,7 +600,7 @@ const Record = () => {
                         <span>Private • Secure • Local</span>
                       </div>
                       <p className="text-sm font-medium text-muted-foreground/80 px-4">
-                        ( We are currently operating on a tight budget. Thank you for your patience! )
+                        ( Fast baseline review now — deeper AI insights arrive as the local worker is upgraded. )
                       </p>
                     </div>
                   </div>

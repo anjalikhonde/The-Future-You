@@ -17,7 +17,9 @@ import {
   Bot, 
   User, 
   Loader2,
-  Lightbulb
+  Lightbulb,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 
 interface CompanionChatProps {
@@ -43,6 +45,50 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   const taskDeliveredKeyRef = useRef<string | null>(null);
+  // Real voice: browser text-to-speech so the user can HEAR the bot.
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [botSpeakingNow, setBotSpeakingNow] = useState(false);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  const stripMarkdown = (text: string): string =>
+    text
+      .replace(/[*_`#]/g, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/^\s*[-•]\s*/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const speakBot = (text: string) => {
+    const clean = stripMarkdown(text);
+    if (!clean || typeof window === 'undefined' || !window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.rate = 0.98;
+    utterance.pitch = 1.0;
+    utterance.volume = 1;
+    const voices = window.speechSynthesis.getVoices();
+    const preferred =
+      voices.find((v) => /google us english/i.test(v.name)) ||
+      voices.find((v) => /samantha/i.test(v.name)) ||
+      voices.find((v) => /microsoft zira|microsoft david/i.test(v.name)) ||
+      voices.find((v) => v.lang === 'en-US') ||
+      voices.find((v) => v.lang.startsWith('en'));
+    if (preferred) utterance.voice = preferred;
+    utterance.onstart = () => setBotSpeakingNow(true);
+    utterance.onend = () => setBotSpeakingNow(false);
+    utterance.onerror = () => setBotSpeakingNow(false);
+    utteranceRef.current = utterance;
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const stopBotSpeech = () => {
+    if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
+    setBotSpeakingNow(false);
+  };
+
+  useEffect(() => {
+    if (!voiceEnabled) stopBotSpeech();
+  }, [voiceEnabled]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -72,6 +118,8 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
         return updated;
       });
     }
+    // Speak the delivered task out loud once it is ready.
+    if (voiceEnabled) speakBot(accumulated);
   };
 
   const taskKey = context.task ? `${context.task.type}:${context.task.title}` : null;
@@ -151,6 +199,9 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
           return updated;
         });
       }
+
+      // Speak the bot's reply out loud so the user can hear it.
+      if (voiceEnabled) speakBot(accumulated);
 
       // Refresh context (habits, stats) after meaningful interaction
       onRefreshContext?.();
@@ -254,15 +305,38 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
           </div>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={clearChat}
-          className="text-gray-600 hover:text-gray-900 border-gray-200 text-xs"
-        >
-          <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
-          New Session
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => { setVoiceEnabled((v) => !v); if (voiceEnabled) stopBotSpeech(); }}
+            className={`text-xs ${voiceEnabled ? 'text-emerald-700 border-emerald-300 bg-emerald-50' : 'text-gray-600 border-gray-200'}`}
+            title={voiceEnabled ? 'Mute bot voice' : 'Unmute bot voice'}
+          >
+            {voiceEnabled ? <Volume2 className="h-3.5 w-3.5 mr-1.5" /> : <VolumeX className="h-3.5 w-3.5 mr-1.5" />}
+            {voiceEnabled ? 'Voice on' : 'Voice off'}
+          </Button>
+          {voiceEnabled && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => speakBot("Hi, I'm Mochi, your speaking coach. Let's make your voice clear and confident.")}
+              className="text-xs text-gray-600 border-gray-200"
+              title="Hear the bot voice"
+            >
+              Test voice
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={clearChat}
+            className="text-gray-600 hover:text-gray-900 border-gray-200 text-xs"
+          >
+            <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+            New Session
+          </Button>
+        </div>
       </div>
 
       {/* Quick Prompts Bar */}
@@ -285,7 +359,7 @@ export function CompanionChat({ context, onRefreshContext }: CompanionChatProps)
         {messages.map((msg, index) => {
           const isUser = msg.role === 'user';
           const lastMsg = messages[messages.length - 1];
-          const botSpeaking = isStreaming && lastMsg?.role === 'assistant';
+          const botSpeaking = (isStreaming && lastMsg?.role === 'assistant') || (voiceEnabled && botSpeakingNow && lastMsg?.role === 'assistant');
           const showAnimatedAvatar = !isUser && index === messages.length - 1;
           return (
             <div

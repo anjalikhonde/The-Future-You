@@ -1,5 +1,10 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { supabase } from '@/integrations/supabase/client';
 import { ChatMessage, UserContext, CompanionTask } from './types';
+
+// If the client-side key is rejected, don't retry it on every message.
+let clientGeminiDisabledUntil = 0;
+const CLIENT_GEMINI_BACKOFF_MS = 10 * 60 * 1000;
 
 export function buildSystemPrompt(context: UserContext, task?: CompanionTask | null): string {
   const goalsFormatted = context.goals.length > 0
@@ -133,7 +138,12 @@ export async function* streamCompanionResponse(
 
   // Strategy 2: Direct Google Generative AI via client VITE_GEMINI_API_KEY
   const clientApiKey = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
-  if (clientApiKey && !clientApiKey.startsWith('your_') && !clientApiKey.startsWith('xxxx')) {
+  if (
+    clientApiKey &&
+    !clientApiKey.startsWith('your_') &&
+    !clientApiKey.startsWith('xxxx') &&
+    Date.now() >= clientGeminiDisabledUntil
+  ) {
     try {
       const genAI = new GoogleGenerativeAI(clientApiKey);
       const systemInstruction = buildSystemPrompt(context, task);
@@ -158,7 +168,13 @@ export async function* streamCompanionResponse(
       }
       return;
     } catch (geminiError) {
-      console.error('Client Gemini SDK error:', geminiError);
+      const msg = String((geminiError as Error)?.message || geminiError || '');
+      if (/API key not valid|API_KEY_INVALID|invalid api key|permission denied|unauthenticated/i.test(msg)) {
+        clientGeminiDisabledUntil = Date.now() + CLIENT_GEMINI_BACKOFF_MS;
+        console.warn('[Gemini] Client key invalid — using fast local coach for 10 minutes.');
+      } else {
+        console.error('Client Gemini SDK error:', msg);
+      }
     }
   }
 
@@ -170,8 +186,11 @@ export async function* streamCompanionResponse(
     `• **Habit Progress**: ${context.habitSummary}\n\n` +
     `What is one specific action or mindful adjustment you'd like to make today to stay true to your goals?`;
 
-  for (const word of fallbackText.split(' ')) {
-    yield word + ' ';
-    await new Promise((r) => setTimeout(r, 25));
+  // Yield in small chunks with a short delay so it still feels like streaming,
+  // but never leaves the user waiting long for a fallback reply.
+  const words = fallbackText.split(' ');
+  for (let i = 0; i < words.length; i += 4) {
+    yield words.slice(i, i + 4).join(' ') + ' ';
+    await new Promise((r) => setTimeout(r, 8));
   }
 }

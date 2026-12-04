@@ -1,15 +1,15 @@
-import { lazy, Suspense } from "react";
-import { Toaster } from "@/components/ui/toaster";
-import { Toaster as Sonner } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { AuthProvider } from "@/contexts/AuthContext";
-import { PlayProvider } from "@/contexts/PlayContext";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { Analytics } from "@vercel/analytics/react";
-import ProtectedRoute from "@/components/ProtectedRoute";
-import Home from "./pages/Home";
+import { lazy, Suspense } from "react"; // lazy loading tools
+import { Toaster } from "@/components/ui/toaster"; // toast popups
+import { Toaster as Sonner } from "@/components/ui/sonner"; // second toast style
+import { TooltipProvider } from "@/components/ui/tooltip"; // tooltips
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"; // data fetching
+import { BrowserRouter, Routes, Route } from "react-router-dom"; // routing
+import { AuthProvider } from "@/contexts/AuthContext"; // login state
+import { PlayProvider } from "@/contexts/PlayContext"; // play mode state
+import { ErrorBoundary } from "@/components/ErrorBoundary"; // catches crashes
+import { Analytics } from "@vercel/analytics/react"; // analytics
+import ProtectedRoute from "@/components/ProtectedRoute"; // login-only pages
+import Home from "./pages/Home"; // home page
 
 // ponytail: route-level splitting only, Home stays eager for FCP. Fallback renders
 // nothing to avoid layout shift; final visuals unchanged.
@@ -41,6 +41,7 @@ const PostureLesson = lazy(() => import("./pages/PostureLesson")); // load lesso
 const VoiceLesson = lazy(() => import("./pages/VoiceLesson")); // load lesson 4 only when visited
 const ToneLesson = lazy(() => import("./pages/ToneLesson")); // load lesson 5 only when visited
 const StructureLesson = lazy(() => import("./pages/StructureLesson")); // load lesson 6 only when visited
+const FlashLessonPage = lazy(() => import("./pages/FlashLessonPage")); // NEW: our flashcard lesson page, loaded only when visited
 
 const queryClient = new QueryClient();
 
@@ -151,6 +152,7 @@ const App = () => (
               <Route path="/learn/voice-energy-and-volume" element={<VoiceLesson />} /> {/* this URL shows lesson 4 */}
               <Route path="/learn/tone-and-expression" element={<ToneLesson />} /> {/* this URL shows lesson 5 */}
               <Route path="/learn/structuring-your-thoughts" element={<StructureLesson />} /> {/* this URL shows lesson 6 */}
+              <Route path="/learn/flash/:id" element={<FlashLessonPage />} /> {/* NEW: any flashcard lesson by id, like /learn/flash/seven-cs */}
              <Route 
                 path="/learn" 
                 element={

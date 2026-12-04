@@ -21,7 +21,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Progress } from "@/components/ui/progress";
 import { supabase, supabaseUrl } from "@/integrations/supabase/client";
 import { useCreateRecording } from "@/hooks/useRecordings";
-import { getLevelById } from "@/data/playLevels";
+import { getLevelById, type PlayTask, getTaskDurationSec, formatTaskDuration } from "@/data/playLevels";
 import { usePlay } from "@/contexts/PlayContext";
 import { ProcessingTips } from "@/components/ProcessingTips";
 
@@ -43,6 +43,7 @@ const Record = () => {
   const [searchParams] = useSearchParams();
   const levelIdFromParams = searchParams.get('level');
   const activeLevel = levelIdFromParams ? getLevelById(levelIdFromParams) : undefined;
+  const taskDurationSec = activeLevel ? getTaskDurationSec(activeLevel) : null;
   const { isUnlocked } = usePlay();
   const { toast } = useToast();
 
@@ -239,7 +240,7 @@ const Record = () => {
         duration_seconds: duration,
         file_size_bytes: blob.size,
         status: 'uploaded', // Set to 'uploaded' for the backend worker
-        title: activeLevel ? `Level ${activeLevel.level}: ${activeLevel.title}` : `Recording ${new Date().toLocaleDateString()}`,
+        title: activeLevel ? `Level ${activeLevel.level}: ${activeLevel.task.title}` : `Recording ${new Date().toLocaleDateString()}`,
         metadata: {
           level_id: activeLevel?.id ?? null,
           level_number: activeLevel?.level ?? null,
@@ -463,6 +464,24 @@ const Record = () => {
                   <p className="text-sm text-foreground/90 leading-relaxed pt-1">
                     "{activeLevel.prompt}"
                   </p>
+
+                  {/* Bot Task — the level's video-upload challenge */}
+                  {activeLevel.task && (
+                    <div className="mt-3 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg" aria-hidden="true">🤖</span>
+                        <p className="text-sm font-bold text-amber-700">
+                          Bot Task: {activeLevel.task.title}
+                        </p>
+                      </div>
+                      <p className="text-sm text-foreground/90 mt-1.5 leading-relaxed">
+                        "{activeLevel.task.instruction}"
+                      </p>
+                      <p className="text-xs font-semibold text-amber-600 mt-1.5">
+                        Task type: {activeLevel.task.type.replace(/_/g, ' ')} · Duration: ~{formatTaskDuration(activeLevel.task.durationSec)} · Complete via video recording or upload
+                      </p>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     <span className="text-xs font-semibold text-muted-foreground mr-1">Focus Areas:</span>
                     {activeLevel.focusMetrics.map((m) => (
@@ -478,6 +497,16 @@ const Record = () => {
                 <Button variant="outline" size="sm" onClick={() => navigate('/play')} className="text-xs">
                   Change Level
                 </Button>
+                {activeLevel?.task && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate(`/companion?task=${activeLevel.id}`)}
+                    className="text-xs ml-2"
+                  >
+                    🤖 Ask Bot for Task
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -537,7 +566,7 @@ const Record = () => {
                           </span>
                         ) : (
                           <span className="flex items-center justify-center gap-2">
-                            Status: In Queue
+                            Status: Preparing review
                           </span>
                         )}
                       </h3>
@@ -545,7 +574,7 @@ const Record = () => {
                       <p className="text-muted-foreground font-medium text-base sm:text-lg">
                         {processingProgress > 0 
                           ? "Analyzing video data..." 
-                          : "Waiting for available AI slot..."}
+                          : "Securing your session — this only takes a moment..."}
                       </p>
                     </div>
 
@@ -571,7 +600,7 @@ const Record = () => {
                         <span>Private • Secure • Local</span>
                       </div>
                       <p className="text-sm font-medium text-muted-foreground/80 px-4">
-                        ( We are currently operating on a tight budget. Thank you for your patience! )
+                        ( Fast baseline review now — deeper AI insights arrive as the local worker is upgraded. )
                       </p>
                     </div>
                   </div>
@@ -583,8 +612,9 @@ const Record = () => {
           <VideoRecorder
             onRecordingComplete={handleRecordingComplete}
             onUploadFile={handleFileUpload}
-            maxDuration={activeLevel ? Math.max(activeLevel.durationTargetSec * 2, 60) : 600}
-            targetDuration={activeLevel?.durationTargetSec}
+            maxDuration={taskDurationSec ?? (activeLevel ? Math.max(activeLevel.durationTargetSec * 2, 60) : 600)}
+            targetDuration={taskDurationSec ?? activeLevel?.durationTargetSec}
+            task={activeLevel?.task}
           />
         )}
       </div>

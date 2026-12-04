@@ -10,10 +10,12 @@ import {
   getStreakMultiplier,
   hasBadge,
   calculatePlayerLevel,
+  TASK_BADGE_IDS,
   type LevelProgress,
   type PlayLevel,
   type PlayerLevelInfo,
   type GamificationBadge,
+  type ScoreBreakdown,
 } from '@/data/playLevels';
 
 export interface LevelResult {
@@ -28,6 +30,8 @@ export interface LevelResult {
   cleared: boolean;
   /** True when this recording had already been counted (e.g. page refresh). */
   alreadyClaimed: boolean;
+  /** Component-by-component explanation of the score. */
+  breakdown?: ScoreBreakdown;
 }
 
 interface PlayContextValue {
@@ -43,7 +47,12 @@ interface PlayContextValue {
   allBadges: GamificationBadge[];
   lastResult: LevelResult | null;
   /** Submit a score for a play level. Returns the computed result. */
-  recordLevelResult: (levelId: string, score: number, sessionId?: string) => LevelResult;
+  recordLevelResult: (
+    levelId: string,
+    score: number,
+    sessionId?: string,
+    breakdown?: ScoreBreakdown
+  ) => LevelResult;
   /** Award XP for completing a regular daily reflection session */
   awardReflectionXp: (score?: number, sessionId?: string) => { xpEarned: number; newBadge?: string };
   /** Dismiss the last completion result (after celebration). */
@@ -58,7 +67,9 @@ interface PlayContextValue {
 
 const PlayContext = createContext<PlayContextValue | undefined>(undefined);
 
-const STORAGE_KEY = 'tfu_play_progress_v1';
+// v2: the ladder changed to Anjali's 12-level sequence, so old v1 progress
+// (from the previous 10-level ladder) must not be reused.
+const STORAGE_KEY = 'tfu_play_progress_v2';
 const XP_STORAGE_KEY = 'tfu_play_xp_v1';
 const BADGES_STORAGE_KEY = 'tfu_play_badges_v1';
 const BADGE_DATES_KEY = 'tfu_play_badge_dates_v1';
@@ -279,7 +290,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const recordLevelResult = useCallback(
-    (levelId: string, score: number, sessionId?: string): LevelResult => {
+    (levelId: string, score: number, sessionId?: string, breakdown?: ScoreBreakdown): LevelResult => {
       const level = getLevelById(levelId);
       if (!level) throw new Error(`Unknown play level: ${levelId}`);
 
@@ -301,6 +312,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
             badgesEarned: [],
             cleared: stored?.status === 'completed',
             alreadyClaimed: true,
+            breakdown,
           };
           setLastResult(alreadyResult);
           return alreadyResult;
@@ -366,6 +378,15 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
         if (allCleared && awardBadge('badge-quest-complete')) {
           badgesEarned.push('badge-quest-complete');
         }
+
+        // Task badge: the level's bot task was completed (eye contact, stability, posture, composure, breathing...).
+        const taskBadgeId = TASK_BADGE_IDS[level.task.type];
+        if (taskBadgeId) {
+          const taskBadge = findBadge(taskBadgeId);
+          if (taskBadge && awardBadge(taskBadgeId)) {
+            badgesEarned.push(taskBadgeId);
+          }
+        }
       }
 
       if (xpEarned > 0) setXp((value) => value + xpEarned);
@@ -380,6 +401,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
         badgesEarned,
         cleared,
         alreadyClaimed: false,
+        breakdown,
       };
 
       setLastResult(result);

@@ -334,7 +334,7 @@ export default function Profile() {
 
             <div className="pt-2 flex items-center justify-between border-t border-white/10">
               <p className="text-xs text-emerald-100/70">
-                10-Level Practice Quest: <strong>{PLAY_LEVELS.filter((l) => getStatus(l).status === 'completed').length} / {PLAY_LEVELS.length} Cleared</strong>
+                12-Level Practice Quest: <strong>{PLAY_LEVELS.filter((l) => getStatus(l).status === 'completed').length} / {PLAY_LEVELS.length} Cleared</strong>
               </p>
               <Button asChild size="sm" className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">
                 <Link to="/play">Open Play Mode</Link>

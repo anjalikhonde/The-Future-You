@@ -1,6 +1,14 @@
 import { motion } from 'framer-motion';
-import { Lock, Play, Star, Zap } from 'lucide-react';
-import { PLAY_LEVELS, getLevelStatus, type PlayLevel } from '@/data/playLevels';
+import { Lock, Play, Star, Zap, Bot } from 'lucide-react';
+import {
+  PLAY_LEVELS,
+  getLevelStatus,
+  getGameCameraLabel,
+  getGameKindLabel,
+  getLevelGuide,
+  type PlayLevel,
+  formatTaskDuration,
+} from '@/data/playLevels';
 import { usePlay } from '@/contexts/PlayContext';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -10,7 +18,8 @@ interface LevelPathProps {
   onSelectLevel: (level: PlayLevel) => void;
 }
 
-const difficultyLabel = (d: number) => (d <= 3 ? 'Easy' : d <= 6 ? 'Medium' : d <= 8 ? 'Hard' : 'Expert');
+/** Use the level's own category so the badge never contradicts the content. */
+const difficultyLabel = (level: PlayLevel) => level.category.split('·')[0].trim();
 
 export function LevelPath({ onSelectLevel }: LevelPathProps) {
   const { progress } = usePlay();
@@ -98,7 +107,7 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
                       <div className="flex items-center gap-2">
                         <h3 className="font-bold text-lg leading-tight">Level {level.level}</h3>
                         <span className="text-[11px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-                          {difficultyLabel(level.difficulty)}
+                          {difficultyLabel(level)}
                         </span>
                         <span className="flex items-center gap-1 text-[11px] font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full">
                           <Zap className="h-3 w-3" /> +{level.xpReward} XP
@@ -131,6 +140,35 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
                   </div>
 
                   <p className="mt-3 text-sm text-muted-foreground leading-relaxed">{level.prompt}</p>
+
+                  <div className="mt-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-2.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                      Confidence goal
+                    </p>
+                    <p className="mt-0.5 text-xs font-semibold text-foreground/85">{getLevelGuide(level).confidence}</p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      <span className="font-bold text-emerald-700">Step 1:</span> {getLevelGuide(level).steps[0]}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-muted-foreground">
+                      Open the level and Mochi walks you through every step.
+                    </p>
+                  </div>
+
+                  {level.game && (
+                    <div className="mt-2 flex items-start gap-2 rounded-xl bg-emerald-500/5 border border-emerald-500/20 p-3">
+                      <Bot className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                      <div>
+                        <p className="text-xs font-bold text-emerald-700">
+                          {getGameKindLabel(level.game.kind)}: {level.game.label}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{level.game.summary}</p>
+                        <p className="text-[11px] font-semibold text-emerald-600 mt-1">
+                          {getGameCameraLabel(level.game)}
+                          {level.game.needsMic && ` · ~${formatTaskDuration(level.game.speakSeconds)} voice`}
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-muted-foreground">Focus:</span>

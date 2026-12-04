@@ -1,6 +1,6 @@
 import { ReactNode, useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Sparkles, LogOut, Home, Video, Image as ImageIcon, TrendingUp, Menu, X, User, Settings, Gamepad2, BookOpen, Flame, Zap,GraduationCap} from "lucide-react";
+import { Sparkles, LogOut, Home, Video, Image as ImageIcon, TrendingUp, Menu, X, User, Settings, Gamepad2, BookOpen, Flame, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
@@ -34,8 +34,7 @@ const navLinks = [
   { name: "Learn", path: "/learn", icon: BookOpen },
   { name: "Record", path: "/record", icon: Video },
   { name: "Gallery", path: "/gallery", icon: ImageIcon },
-  { name: "Dashboard", path: "/dashboard", icon: TrendingUp },
-  { name: "Learn", path: "/learn", icon: GraduationCap } 
+  { name: "Dashboard", path: "/dashboard", icon: TrendingUp }
 ];
 
 const userLinks = [

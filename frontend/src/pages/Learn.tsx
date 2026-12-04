@@ -2,8 +2,10 @@
 import { useEffect, useState } from 'react'; // hooks: load saved progress once and keep it in state
 import { Link } from 'react-router-dom'; // Link for in-app navigation, never <a href>
 import { // lucide icons used on the lesson tiles
+  ArrowRight, // arrow in the Learn-to-Play buttons
   BookOpen, // fallback icon for unknown lesson ids
   Clock3, // icon for the pace lesson
+  Gamepad2, // icon for the Play hand-off card
   LucideIcon, // type for an icon component
   MessageCircle, // icon for the filler words lesson
   Mic2, // icon for the voice lesson
@@ -206,11 +208,42 @@ const Learn = () => { // the page: a function that returns UI
                       Coming soon
                     </Button>
                   )}
+                  {/* Hand-off to the matching Play level, when that lesson is open. */}
+                  {lesson.playLevelId && (isDone || lesson.available) && (
+                    <Button asChild variant="ghost" className="mt-1 w-full text-green-700 hover:text-green-800">
+                      <Link to={`/play?level=${lesson.playLevelId}`}>
+                        Practise in Play <ArrowRight className="ml-1 h-4 w-4" />
+                      </Link>
+                    </Button>
+                  )}
                 </div>
               </Card>
             );
           })}
         </div>
+
+        {/* Learn → Play hand-off: every lesson has one matching confidence workout. */}
+        <Card className="mt-10 overflow-hidden border-green-200 bg-gradient-to-br from-green-50 via-card to-card p-6">
+          <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-green-100 text-green-700">
+                <Gamepad2 className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-lg font-semibold">Learned it? Now say it out loud.</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Every lesson has a matching Play level — a short confidence workout where you use
+                  what you just read and get an honest score with Mochi guiding every step.
+                </p>
+              </div>
+            </div>
+            <Button asChild className="w-full shrink-0 bg-green-600 text-white hover:bg-green-700 md:w-auto">
+              <Link to="/play">
+                Go to Play <ArrowRight className="ml-1.5 h-4 w-4" />
+              </Link>
+            </Button>
+          </div>
+        </Card>
       </div>
     </AppLayout>
   ); // end of what we draw

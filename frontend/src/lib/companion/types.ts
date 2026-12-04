@@ -36,6 +36,13 @@ export interface HabitStat {
   totalCompletions: number;
 }
 
+export interface CompanionTask {
+  type: string;
+  durationSec: number;
+  title: string;
+  instruction: string;
+}
+
 export interface UserContext {
   name: string;
   bio?: string;
@@ -53,6 +60,8 @@ export interface UserContext {
     improvements: string[];
   } | null;
   memories: ReflectionMemory[];
+  /** The active bot task from the Play quest, if any. */
+  task?: CompanionTask | null;
 }
 
 export interface ReflectionMemory {

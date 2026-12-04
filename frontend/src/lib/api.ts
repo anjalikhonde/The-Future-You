@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+const localProcessorUrl = (import.meta.env.VITE_LOCAL_PROCESSOR_URL as string) || 'http://localhost:3001';
 
 async function getAuthHeader() {
     const { data: { session } } = await supabase.auth.getSession();
@@ -85,5 +86,32 @@ export const api = {
         });
         if (!response.ok) throw new Error('Upload failed');
         return response;
-    }
+    },
+
+    savePlayScore: async (data: { userId: string; levelId: string; score: number; stars?: number; xp?: number; displayName?: string }) => {
+        const headers = await getAuthHeader();
+        const response = await fetch(`${localProcessorUrl}/api/play/score`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(data),
+        });
+        if (!response.ok) throw new Error('Failed to save play score');
+        return response.json();
+    },
+
+    fetchLeaderboard: async (levelId: string) => {
+        const headers = await getAuthHeader();
+        const response = await fetch(`${localProcessorUrl}/api/leaderboard/${levelId}`, { headers });
+        if (!response.ok) throw new Error('Failed to fetch leaderboard');
+        const data = await response.json();
+        return (data.entries ?? []) as Array<{
+            user_id: string;
+            name?: string;
+            score: number;
+            stars: number;
+            xp: number;
+            recorded_at?: string;
+            demo?: boolean;
+        }>;
+    },
 };

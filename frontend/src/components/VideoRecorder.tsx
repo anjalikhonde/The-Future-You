@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useToast } from '@/hooks/use-toast';
 import { usePoseDetection, type PoseData } from '@/hooks/usePoseDetection';
 import { analyzePosture, type PostureMetrics } from '@/utils/poseAnalysis';
+import { getTaskGuidance, type PlayTask } from '@/data/playLevels';
 import { Slider } from "@/components/ui/slider";
 import {
   Tooltip,
@@ -21,6 +22,8 @@ interface VideoRecorderProps {
   maxDuration?: number; // in seconds
   /** Play Mode target length. Shown as a countdown/pacing guide while recording. */
   targetDuration?: number;
+  /** The bot task for the current play level (task-based recording mode). */
+  task?: PlayTask;
   children?: React.ReactNode;
 }
 
@@ -29,6 +32,7 @@ export const VideoRecorder = ({
   onUploadFile,
   maxDuration = 600, // 10 minutes default
   targetDuration,
+  task,
   children
 }: VideoRecorderProps) => {
   const [isRecording, setIsRecording] = useState(false);
@@ -248,7 +252,7 @@ export const VideoRecorder = ({
       setTimeout(() => {
         toast({
           title: 'Recording started',
-          description: 'Speak clearly and maintain eye contact.',
+          description: task ? task.instruction : 'Speak clearly and maintain eye contact.',
         });
       }, 0);
     } catch (err) {
@@ -550,7 +554,7 @@ export const VideoRecorder = ({
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>
-                        <p>{targetDuration ? `Begin your ${targetDuration}-second level` : 'Begin your 5-minute reflection'}</p>
+                        <p>{task ? `Begin the "${task.title}" task` : targetDuration ? `Begin your ${targetDuration}-second level` : 'Begin your 5-minute reflection'}</p>
                       </TooltipContent>
                     </Tooltip>
                   ) : (
@@ -668,7 +672,11 @@ export const VideoRecorder = ({
                   className="w-full max-w-md mx-auto"
                 />
                 <p className="text-sm text-muted-foreground mt-3 font-medium">
-                  {targetDuration ? (
+                  {task ? (
+                    recordingTime < task.durationSec
+                      ? `🎯 Keep going — ${task.durationSec - recordingTime}s left to complete the "${task.title}" task.`
+                      : `✅ Task complete (${task.durationSec}s)! Stop when you feel ready — your analysis is waiting.`
+                  ) : targetDuration ? (
                     recordingTime < targetDuration
                       ? `🎯 Keep going — ${targetDuration - recordingTime}s left to hit the target.`
                       : '✅ Target reached! Stop when you feel ready — your analysis is waiting.'
@@ -676,6 +684,11 @@ export const VideoRecorder = ({
                     ? '💡 Tip: Record at least 5 minutes for better feedback'
                     : '✨ Great! You\'re doing well'}
                 </p>
+                {task && (
+                  <p className="text-xs text-muted-foreground/80 mt-2 max-w-md mx-auto text-center">
+                    {getTaskGuidance(task)}
+                  </p>
+                )}
               </div>
             )}
           </div>

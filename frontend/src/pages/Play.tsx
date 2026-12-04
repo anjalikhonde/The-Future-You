@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Layout from '@/components/Layout';
 import { LevelPath } from '@/components/play/LevelPath';
-import { LevelIntroModal } from '@/components/play/LevelIntroModal';
+import { MiniGameModal } from '@/components/play/MiniGameModal';
+import { LevelCompleteModal } from '@/components/play/LevelCompleteModal';
 import {
   PLAY_LEVELS,
   PLAYER_RANKS,
@@ -12,23 +13,86 @@ import {
   type PlayLevel,
 } from '@/data/playLevels';
 import { usePlay } from '@/contexts/PlayContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { Trophy, Zap, Flame, Shield, CheckCircle2, Lock, ArrowRight, Award } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { api } from '@/lib/api';
+import { useToast } from '@/hooks/use-toast';
 
 export default function Play() {
-  const { xp, badges, badgeDates, streak, playerLevel, allBadges, getStatus, progress } = usePlay();
-  const [introLevel, setIntroLevel] = useState<PlayLevel | null>(null);
-  const navigate = useNavigate();
+  const { xp, badges, badgeDates, streak, playerLevel, allBadges, getStatus, progress, lastResult, clearLastResult } = usePlay();
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [activeLevel, setActiveLevel] = useState<PlayLevel | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const currentLevel = getNextPlayableLevel(progress);
 
+  // Deep link from Learn: /play?level=level-4 opens that level if it is unlocked.
+  useEffect(() => {
+    const levelId = searchParams.get('level');
+    if (!levelId) return;
+    const target = PLAY_LEVELS.find((level) => level.id === levelId);
+    if (target) {
+      if (getStatus(target).status === 'locked') {
+        toast({
+          title: 'Level locked 🔒',
+          description: `Clear Level ${target.level - 1} in Play to unlock "${target.title}".`,
+        });
+      } else {
+        setActiveLevel(target);
+      }
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('level');
+    setSearchParams(next, { replace: true });
+    // Only react to the level that was passed in the URL on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Community leaderboard for the current level
+  const [leaderboard, setLeaderboard] = useState<Array<{ user_id: string; score: number; stars: number; xp: number; recorded_at?: string }>>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+
+  useEffect(() => {
+    const loadLeaderboard = async () => {
+      const level = getNextPlayableLevel(progress);
+      try {
+        setLeaderboardLoading(true);
+        const entries = await api.fetchLeaderboard(level.id);
+        // Real members only — never show seeded/demo rows.
+        setLeaderboard(
+          entries.filter((entry) => entry.demo !== true && !String(entry.user_id || '').startsWith('demo-'))
+        );
+      } catch {
+        setLeaderboard([]);
+      } finally {
+        setLeaderboardLoading(false);
+      }
+    };
+    loadLeaderboard();
+  }, [progress]);
+
   const handleStart = (level: PlayLevel) => {
-    setIntroLevel(null);
-    navigate(`/record?level=${level.id}`);
+    setActiveLevel(level);
+  };
+
+  const handlePlayAgain = () => {
+    const level = lastResult?.level ?? null;
+    clearLastResult();
+    if (level) setActiveLevel(level);
+  };
+
+  const handleNextLevel = () => {
+    const nextLevel = lastResult
+      ? PLAY_LEVELS.find((l) => l.level === lastResult.level.level + 1)
+      : undefined;
+    clearLastResult();
+    if (nextLevel && getStatus(nextLevel).status !== 'locked') setActiveLevel(nextLevel);
   };
 
   const completedLevelsCount = PLAY_LEVELS.filter((l) => getStatus(l).status === 'completed').length;
@@ -50,11 +114,12 @@ export default function Play() {
               </div>
 
               <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">
-                Master Your Speech, <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-teal-300 to-green-300">Level by Level.</span>
+                Build Real Confidence, <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-teal-300 to-green-300">Level by Level.</span>
               </h1>
 
               <p className="text-emerald-100/80 text-sm md:text-base leading-relaxed">
-                {playerLevel.currentRank.description}
+                This is not an English class. Each level is a short confidence workout — speak, get
+                an honest score, and see exactly what to improve next.
               </p>
 
               {/* Perk highlight */}
@@ -141,10 +206,10 @@ export default function Play() {
           <div className="flex justify-center md:justify-start">
             <TabsList className="bg-muted/70 p-1 rounded-2xl">
               <TabsTrigger value="quest" className="rounded-xl px-5 py-2 font-semibold">
-                🎯 Quest Ladder (10 Levels)
+                🎯 Quest Ladder (12 Levels)
               </TabsTrigger>
               <TabsTrigger value="ranks" className="rounded-xl px-5 py-2 font-semibold">
-                👑 10 Mastery Ranks
+                👑 10 Confidence Ranks
               </TabsTrigger>
               <TabsTrigger value="trophies" className="rounded-xl px-5 py-2 font-semibold">
                 🏆 Trophy Room ({badges.length})
@@ -155,20 +220,70 @@ export default function Play() {
           {/* TAB 1: 10 Challenge Levels Path */}
           <TabsContent value="quest" className="space-y-4 animate-fade-in">
             <div className="text-center max-w-lg mx-auto mb-6">
-              <h2 className="text-2xl font-bold">10-Level Challenge Quest</h2>
+              <h2 className="text-2xl font-bold">12-Level Confidence Quest</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Each level builds a new communication muscle. Clear the benchmark score to unlock the next challenge.
+                Every level trains one confidence skill — starting conversations, holding your ground,
+                thinking on your feet. Each is a different game, and Mochi tells you exactly what to do
+                before you start. Clear the benchmark to unlock the next challenge.
               </p>
             </div>
-            <LevelPath onSelectLevel={setIntroLevel} />
+            <LevelPath onSelectLevel={setActiveLevel} />
+
+            {/* Community Leaderboard — compare with other speakers */}
+            <Card className="mt-8">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Trophy className="h-5 w-5 text-amber-500" /> Community Leaderboard
+                </CardTitle>
+                <CardDescription>
+                  How you stack against other members on Level {currentLevel.level}: {currentLevel.game.label}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {leaderboardLoading ? (
+                  <p className="text-sm text-muted-foreground py-4 text-center">Loading leaderboard…</p>
+                ) : leaderboard.length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-4 text-center">
+                    No scores yet — be the first to clear this level and claim the top spot! 🚀
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {leaderboard.slice(0, 5).map((entry, idx) => {
+                      const isMe = user?.id && entry.user_id === user.id;
+                      return (
+                        <div
+                          key={`${entry.user_id}-${idx}`}
+                          className={`flex items-center justify-between rounded-xl px-4 py-2.5 text-sm font-medium border ${
+                            isMe ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-muted/50 border-border/60'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <span className={`font-bold w-6 ${idx < 3 ? 'text-amber-500' : 'text-muted-foreground'}`}>
+                              {idx + 1}
+                            </span>
+                            <span className={isMe ? 'font-bold text-foreground' : 'text-foreground/90'}>
+                              {isMe ? 'You' : entry.user_id.slice(0, 8)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {entry.stars > 0 && <Badge variant="outline" className="text-amber-600 border-amber-500/40">★ {entry.stars}</Badge>}
+                            <span className="font-bold">{entry.score}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* TAB 2: 10 Player Mastery Ranks */}
           <TabsContent value="ranks" className="space-y-6 animate-fade-in">
             <div className="text-center max-w-lg mx-auto mb-6">
-              <h2 className="text-2xl font-bold">10 Speaker Mastery Ranks</h2>
+              <h2 className="text-2xl font-bold">10 Confidence Ranks</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Accumulate XP through practice sessions and challenge clears to advance your global speaker rank.
+                Accumulate XP through practice and challenge clears to grow your confidence rank — not your grammar.
               </p>
             </div>
 
@@ -238,7 +353,7 @@ export default function Play() {
             <div className="text-center max-w-lg mx-auto mb-6">
               <h2 className="text-2xl font-bold">Trophy Case & Badges</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Collect badges by clearing speech levels, maintaining daily streaks, and achieving high mastery scores.
+                Collect badges by clearing confidence levels, maintaining daily streaks, and achieving high scores.
               </p>
             </div>
 
@@ -304,11 +419,18 @@ export default function Play() {
         </Tabs>
       </div>
 
-      <LevelIntroModal
-        level={introLevel}
-        open={!!introLevel}
-        onClose={() => setIntroLevel(null)}
-        onStart={handleStart}
+      <MiniGameModal
+        level={activeLevel}
+        open={!!activeLevel}
+        onClose={() => setActiveLevel(null)}
+      />
+
+      <LevelCompleteModal
+        open={!!lastResult && !activeLevel}
+        result={lastResult}
+        onClose={clearLastResult}
+        onPlayAgain={handlePlayAgain}
+        onNextLevel={handleNextLevel}
       />
     </Layout>
   );

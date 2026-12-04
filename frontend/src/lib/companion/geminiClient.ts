@@ -1,8 +1,12 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { supabase } from '@/integrations/supabase/client';
-import { ChatMessage, UserContext } from './types';
+import { ChatMessage, UserContext, CompanionTask } from './types';
 
-export function buildSystemPrompt(context: UserContext): string {
+// If the client-side key is rejected, don't retry it on every message.
+let clientGeminiDisabledUntil = 0;
+const CLIENT_GEMINI_BACKOFF_MS = 10 * 60 * 1000;
+
+export function buildSystemPrompt(context: UserContext, task?: CompanionTask | null): string {
   const goalsFormatted = context.goals.length > 0
     ? context.goals.map((g) => `- ${g}`).join('\n')
     : 'Not yet specified.';
@@ -20,9 +24,24 @@ Strengths: ${(context.recentScores.strengths || []).join(', ') || 'Consistent pr
 Areas to Refine: ${(context.recentScores.improvements || []).join(', ') || 'Pacing and conscious pauses'}`;
   }
 
+  const taskSection = task
+    ? `--- Active Play Task (Bot Task Mode) ---
+The user is currently attempting a bot task from the Play quest.
+
+Task Title: ${task.title}
+Task Type: ${task.type}
+Task Duration: ${task.durationSec} seconds
+Task Instruction: ${task.instruction}
+
+You are now the Task Coach for this task. Deliver this task clearly and warmly when asked, keep all guidance focused on helping them complete this task safely and effectively, and stay encouraging. When they report progress or ask for help while doing this task, respond supportively and concisely. When the user is starting this task, deliver the task instructions warmly to the user now as your opening message and then wait for their response before giving further coaching.
+
+`
+    : '';
+
   return `You are ${context.name}'s personal AI Diary & Communication Growth Companion on "The Future You" platform.
 Your mission is to help ${context.name} reflect on their daily experiences, track their habits, improve speaking clarity and presence, and stay grounded in their core values.
 
+${taskSection}
 --- User Profile Context ---
 Name: ${context.name}
 Bio: ${context.bio || 'Growth-minded individual'}
@@ -54,7 +73,8 @@ export async function* streamCompanionResponse(
   message: string,
   history: ChatMessage[],
   context: UserContext,
-  userId?: string
+  userId?: string,
+  task?: CompanionTask | null
 ): AsyncGenerator<string> {
   const localProcessorUrl = (import.meta.env.VITE_LOCAL_PROCESSOR_URL as string) || 'http://localhost:3001';
 
@@ -75,6 +95,7 @@ export async function* streamCompanionResponse(
         conversationHistory: history,
         userId,
         stream: true,
+        task: task ?? undefined,
       }),
     });
 
@@ -117,10 +138,15 @@ export async function* streamCompanionResponse(
 
   // Strategy 2: Direct Google Generative AI via client VITE_GEMINI_API_KEY
   const clientApiKey = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
-  if (clientApiKey && !clientApiKey.startsWith('your_') && !clientApiKey.startsWith('xxxx')) {
+  if (
+    clientApiKey &&
+    !clientApiKey.startsWith('your_') &&
+    !clientApiKey.startsWith('xxxx') &&
+    Date.now() >= clientGeminiDisabledUntil
+  ) {
     try {
       const genAI = new GoogleGenerativeAI(clientApiKey);
-      const systemInstruction = buildSystemPrompt(context);
+      const systemInstruction = buildSystemPrompt(context, task);
       const model = genAI.getGenerativeModel({
         model: 'gemini-2.0-flash',
         systemInstruction,
@@ -142,7 +168,13 @@ export async function* streamCompanionResponse(
       }
       return;
     } catch (geminiError) {
-      console.error('Client Gemini SDK error:', geminiError);
+      const msg = String((geminiError as Error)?.message || geminiError || '');
+      if (/API key not valid|API_KEY_INVALID|invalid api key|permission denied|unauthenticated/i.test(msg)) {
+        clientGeminiDisabledUntil = Date.now() + CLIENT_GEMINI_BACKOFF_MS;
+        console.warn('[Gemini] Client key invalid — using fast local coach for 10 minutes.');
+      } else {
+        console.error('Client Gemini SDK error:', msg);
+      }
     }
   }
 
@@ -154,8 +186,11 @@ export async function* streamCompanionResponse(
     `• **Habit Progress**: ${context.habitSummary}\n\n` +
     `What is one specific action or mindful adjustment you'd like to make today to stay true to your goals?`;
 
-  for (const word of fallbackText.split(' ')) {
-    yield word + ' ';
-    await new Promise((r) => setTimeout(r, 25));
+  // Yield in small chunks with a short delay so it still feels like streaming,
+  // but never leaves the user waiting long for a fallback reply.
+  const words = fallbackText.split(' ');
+  for (let i = 0; i < words.length; i += 4) {
+    yield words.slice(i, i + 4).join(' ') + ' ';
+    await new Promise((r) => setTimeout(r, 8));
   }
 }

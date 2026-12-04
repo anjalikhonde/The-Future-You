@@ -22,7 +22,7 @@ function QuizCard({ question, options, answerIndex }: { question: string; option
         </div>
       ))}
       {picked !== null && ( // only show the result after an option was tapped
-        <p>{picked === answerIndex ? "Correct!" : "Not quite. Right answer: " + options[answerIndex]}</p> // compare tapped index with the right index
+        <p className="mt-3 font-bold">{picked === answerIndex ? "Correct!" : "Not quite. Right answer: " + options[answerIndex]}</p> // compare tapped index with the right index
       )}
     </div>
   );
@@ -37,15 +37,25 @@ function CardView({ card }: { card: Card }) { // shows ONE card (like when (card
     case "flip": // flip card
       return <FlipCard question={card.question} answer={card.answer} />; // use the FlipCard above
     case "saythis": // don't say / say this card
-      return <div><p>Don't say: {card.dont}</p><p>Say this: {card.say}</p></div>; // show both lines
+      return <div><p>Don't say: {card.dont}</p><p className="mt-3">Say this: {card.say}</p></div>; // show both lines
     case "quiz": // quiz card
       return <QuizCard question={card.question} options={card.options} answerIndex={card.answerIndex} />; // use the QuizCard above
     case "tryit": // try it now card
-      return <p>Try it now: {card.task}</p>; // show the task
+      return <p>{card.task}</p>; // show the task (the pill above already says "Try it now")
     case "recap": // recap card
       return <p>{card.text}</p>; // show the memory trick
   } // end of the switch
 } // end of CardView
+
+const kindLabels: Record<string, string> = { // pretty name for each card kind
+  hook: "The problem", // hook card label
+  concept: "The idea", // concept card label
+  flip: "Flip card", // flip card label
+  saythis: "Don't say / Say this", // saythis card label
+  quiz: "Quick quiz", // quiz card label
+  tryit: "Try it now", // tryit card label
+  recap: "Remember", // recap card label
+}; // end of the labels
 
 type Props = { lesson: FlashLesson }; // the input: one flashcard lesson
 
@@ -53,14 +63,27 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
   const [index, setIndex] = useState(0); // which card we are on, starting at 0
   const total = lesson.cards.length; // how many cards the lesson has
   const card = lesson.cards[index]; // the card we are on right now
+  const percent = ((index + 1) / total) * 100; // how far through the lesson we are, in percent
 
   return ( // what shows on screen
-    <div> {/* outer box */}
-      <h2>{lesson.title}</h2> {/* the lesson title */}
-      <p>Card {index + 1} of {total}</p> {/* shows "Card 1 of 7" */}
-      <CardView key={index} card={card} /> {/* key={index} resets the flip/quiz memory on every new card */}
-      <button onClick={() => setIndex(index - 1)} disabled={index === 0}>Back</button> {/* go back, greyed out on card 1 */}
-      <button onClick={() => setIndex(index + 1)} disabled={index === total - 1}>Next</button> {/* go forward, greyed out on card 7 */}
+    <div className="mx-auto max-w-md p-4"> {/* centred column, like a phone screen */}
+      <h2 className="text-2xl font-bold">{lesson.title}</h2> {/* big lesson title */}
+      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-gray-200"> {/* grey progress track */}
+        <div className="h-full rounded-full bg-green-500 transition-all duration-500" style={{ width: `${percent}%` }} /> {/* green bar that fills smoothly */}
+      </div>
+      <p className="mt-1 text-sm text-gray-500">Card {index + 1} of {total}</p> {/* small counter under the bar */}
+
+      <div className="mt-4 min-h-[260px] rounded-3xl bg-gradient-to-br from-purple-500 to-pink-500 p-6 text-white shadow-xl"> {/* big gradient card */}
+        <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">{kindLabels[card.kind]}</span> {/* small pill with the card type */}
+        <div className="mt-4 text-lg font-medium [&_button]:mt-3 [&_button]:rounded-xl [&_button]:bg-white [&_button]:px-4 [&_button]:py-2 [&_button]:text-purple-700 [&_button:disabled]:opacity-70"> {/* text size + style every button inside the card */}
+          <CardView key={index} card={card} /> {/* key={index} resets flip/quiz memory on every new card */}
+        </div>
+      </div>
+
+      <div className="mt-4 flex justify-between"> {/* row for the two nav buttons */}
+        <button className="rounded-xl border px-5 py-2 disabled:opacity-40" onClick={() => setIndex(index - 1)} disabled={index === 0}>Back</button> {/* back button, faded on card 1 */}
+        <button className="rounded-xl bg-green-600 px-5 py-2 text-white disabled:opacity-40" onClick={() => setIndex(index + 1)} disabled={index === total - 1}>Next</button> {/* next button, faded on the last card */}
+      </div>
     </div>
   );
 }

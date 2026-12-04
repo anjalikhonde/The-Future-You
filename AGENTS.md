@@ -16,3 +16,9 @@ AI communication-coaching web app. Frontend: React + Vite + TypeScript (in `fron
 - One small task per request. Don't install new libraries without asking me first.
 - Never read or print `.env` files or secret keys.
 - Keep replies short, with no emojis. Just list the files you changed.
+
+- `src/components/learn/LessonPlayer.tsx` is finished. Do NOT change its design or animations.
+- framer-motion is already installed. Do not install anything else.
+- Lesson text is in `Docs/learn-content.md` (inside the frontend folder). Copy it exactly and never reword it.
+- Put the new flashcard content in `src/data/flashLessons.ts`, not `lessons.ts`.
+- Comment every line of code in plain English.

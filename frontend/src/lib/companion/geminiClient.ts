@@ -116,8 +116,9 @@ export async function* streamCompanionResponse(
     try {
       const genAI = new GoogleGenerativeAI(clientApiKey);
       const systemInstruction = buildSystemPrompt(context);
+      const geminiModel = (import.meta.env.VITE_GEMINI_MODEL as string) || 'gemini-3.8-flash';
       const model = genAI.getGenerativeModel({
-        model: 'gemini-2.0-flash',
+        model: geminiModel,
         systemInstruction,
       });
 

@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_LOCAL_PROCESSOR_URL?: string;
+  readonly VITE_GEMINI_MODEL?: string;
 }
 
 interface ImportMeta {

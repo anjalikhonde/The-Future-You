@@ -25,7 +25,8 @@ console.log("Resolved MediaPipe WASM path:", wasmPath);
 export default defineConfig({
   server: {
     host: "::",
-    port: 8080,
+    port: 8081,
+    strictPort: true,
   },
   // ponytail: NO custom manualChunks. A function bucket for charts absorbed shared
   // helpers (tslib) and forced vendor-charts onto every page (measured via

@@ -1,6 +1,6 @@
 import type { FlashLesson } from "./learnTypes"; // import our lesson type
 
-export const flashLessons: FlashLesson[] = [ // the list of all 12 flashcard lessons
+export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard lessons
   { // Lesson 1
     id: "tongue-twisters", // slug id
     title: "Tongue Twisters", // lesson name
@@ -181,4 +181,94 @@ export const flashLessons: FlashLesson[] = [ // the list of all 12 flashcard les
       { kind: "recap", text: "3-second pause, then 3-2-1. Practice 2 minutes daily." }, // card 7
     ], // end of cards
   }, // end of lesson 12
+  { // Lesson 13
+    id: "calm-and-grounded", // slug id
+    title: "Calm and Grounded", // lesson name
+    level: "easy", // difficulty
+    minutes: 3, // estimated time
+    cards: [ // the 7 cards
+      { kind: "hook", text: "Your heart is racing, your hands are shaking, and you have to speak in one minute." }, // card 1
+      { kind: "concept", text: "Slow breathing tells your body it is safe. Relax your shoulders, pause, then start." }, // card 2
+      { kind: "flip", question: "How should you breathe to calm your nerves?", answer: "Breathe in slowly through your nose, then breathe out even more slowly." }, // card 3
+      { kind: "saythis", dont: "Rush into your first sentence with your shoulders up near your ears.", say: "Breathe out, drop your shoulders, pause for one second, then begin." }, // card 4
+      { kind: "quiz", question: "What does slow breathing do?", options: ["It tells your body you are safe and calms your nerves.", "It makes you speak faster.", "It hides your voice."], answerIndex: 0 }, // card 5 (A = 0)
+      { kind: "tryit", task: "Take 3 slow breaths, drop your shoulders, sit or stand tall, then say your name out loud." }, // card 6
+      { kind: "recap", text: "Breathe, drop your shoulders, pause, reset your posture." }, // card 7
+    ], // end of cards
+  }, // end of lesson 13
+  { // Lesson 14
+    id: "build-your-confidence", // slug id
+    title: "Build Your Confidence", // lesson name
+    level: "easy", // difficulty
+    minutes: 3, // estimated time
+    cards: [ // the 7 cards
+      { kind: "hook", text: "You know your topic well, but you still do not feel confident." }, // card 1
+      { kind: "concept", text: "Confidence is built, not born. It grows from doing, seeing others like you succeed, honest feedback, calm nerves and reflection." }, // card 2
+      { kind: "flip", question: "What are the 5 sources of confidence?", answer: "Mastery experience, seeing others like you succeed, specific honest feedback, managing nerves, and reflection." }, // card 3
+      { kind: "saythis", dont: "\"I am bad at speaking. I will mess up.\"", say: "\"I have prepared. I can do this, and I get better every time.\"" }, // card 4
+      { kind: "quiz", question: "Which one is a mastery experience?", options: ["Watching a video about speaking.", "Giving a short talk and getting through it.", "Hoping you feel brave."], answerIndex: 1 }, // card 5 (B = 1)
+      { kind: "tryit", task: "Make eye contact with one person, use your hands, and say 3 good things about yourself out loud. Then picture yourself as an expert." }, // card 6
+      { kind: "recap", text: "Eye contact, hands, positive self-talk, picture yourself as an expert. Confidence grows from doing." }, // card 7
+    ], // end of cards
+  }, // end of lesson 14
+  { // Lesson 15
+    id: "clean-speech", // slug id
+    title: "Clean Speech", // lesson name
+    level: "medium", // difficulty
+    minutes: 3, // estimated time
+    cards: [ // the 7 cards
+      { kind: "hook", text: "You said \"um\" and \"like\" so many times that your message got lost." }, // card 1
+      { kind: "concept", text: "Fillers show up when your brain needs time to think. Give it that time with a silent pause." }, // card 2
+      { kind: "flip", question: "Why do filler words happen?", answer: "Your mind is searching for the next word, and silence feels scary." }, // card 3
+      { kind: "saythis", dont: "\"So, um, like, you know, we should...\"", say: "\"We should... (pause) start now.\"" }, // card 4
+      { kind: "quiz", question: "What should you do instead of saying a filler?", options: ["Speak faster.", "Say another filler.", "Pause silently."], answerIndex: 2 }, // card 5 (C = 2)
+      { kind: "tryit", task: "Speak for 30 seconds about your day. Every time you want to say a filler, pause instead." }, // card 6
+      { kind: "recap", text: "Think, pause, speak. Silence sounds confident." }, // card 7
+    ], // end of cards
+  }, // end of lesson 15
+  { // Lesson 16
+    id: "steady-pace", // slug id
+    title: "Steady Pace", // lesson name
+    level: "medium", // difficulty
+    minutes: 3, // estimated time
+    cards: [ // the 7 cards
+      { kind: "hook", text: "You spoke so fast that nobody could keep up, or so slow that they lost interest." }, // card 1
+      { kind: "concept", text: "A good speaking speed is about 130 to 170 words per minute. Slow down and pause on key points." }, // card 2
+      { kind: "flip", question: "What is the ideal speaking pace?", answer: "130 to 170 words per minute." }, // card 3
+      { kind: "saythis", dont: "Rush through every sentence at the same speed.", say: "Keep a steady pace, then slow down and pause on your key point." }, // card 4
+      { kind: "quiz", question: "Which speed is in the good zone?", options: ["About 150 words per minute.", "About 250 words per minute.", "About 60 words per minute."], answerIndex: 0 }, // card 5 (A = 0)
+      { kind: "tryit", task: "Read one paragraph aloud for 1 minute. Count the words and check if you are between 130 and 170." }, // card 6
+      { kind: "recap", text: "130 to 170 words per minute. Pause on key points." }, // card 7
+    ], // end of cards
+  }, // end of lesson 16
+  { // Lesson 17
+    id: "pitch-command", // slug id
+    title: "Pitch Command", // lesson name
+    level: "hard", // difficulty
+    minutes: 3, // estimated time
+    cards: [ // the 7 cards
+      { kind: "hook", text: "You get 30 seconds with someone important, and you ramble." }, // card 1
+      { kind: "concept", text: "An elevator pitch has 4 parts: Who you are, What you do, Why it matters, and your Ask." }, // card 2
+      { kind: "flip", question: "What is the last part of an elevator pitch?", answer: "The ask: what you want the listener to do next." }, // card 3
+      { kind: "saythis", dont: "\"Um, I do many things, so, yeah...\"", say: "\"I'm Anjali, a developer. I build learning apps that help students speak with confidence. Can I show you a demo?\"" }, // card 4
+      { kind: "quiz", question: "What does the Ask mean in a pitch?", options: ["Your life story.", "Questions the listener asks you.", "What you want them to do next."], answerIndex: 2 }, // card 5 (C = 2)
+      { kind: "tryit", task: "Write your 4-part pitch and say it out loud in 30 seconds." }, // card 6
+      { kind: "recap", text: "Who, What, Why, Ask. Keep it under 30 seconds." }, // card 7
+    ], // end of cards
+  }, // end of lesson 17
+  { // Lesson 18
+    id: "full-command", // slug id
+    title: "Full Command", // lesson name
+    level: "hard", // difficulty
+    minutes: 3, // estimated time
+    cards: [ // the 7 cards
+      { kind: "hook", text: "You knew the answers, but the interview still felt shaky." }, // card 1
+      { kind: "concept", text: "A strong interview has 3 things: a great first impression, a clear structure, and a strong close." }, // card 2
+      { kind: "flip", question: "What are the 3 parts of a strong interview?", answer: "First impression, structure, strong close." }, // card 3
+      { kind: "saythis", dont: "Mumble your hello, ramble, and end with \"That's all, I guess.\"", say: "Smile and greet clearly, answer with PREP, and end with \"Thank you. I'm excited about this role.\"" }, // card 4
+      { kind: "quiz", question: "Which one is a strong close?", options: ["\"Thank you. I'm excited to contribute to this team.\"", "\"I think that's it, sorry.\"", "Silence and looking away."], answerIndex: 0 }, // card 5 (A = 0)
+      { kind: "tryit", task: "Do a 1-minute mock interview: greet, answer one question with PREP, then close." }, // card 6
+      { kind: "recap", text: "First impression, structure, strong close." }, // card 7
+    ], // end of cards
+  }, // end of lesson 18
 ]; // end of the lessons list

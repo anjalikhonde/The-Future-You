@@ -17,6 +17,8 @@ import { Card } from '@/components/ui/card'; // simple card container
 import { Button } from '@/components/ui/button'; // shadcn button, green via className
 import { Badge } from '@/components/ui/badge'; // small status tag
 import { learnLessons } from '@/data/learnLessons'; // the real lesson catalog
+import { flashLessons } from '@/data/flashLessons'; // NEW: our 12 flashcard lessons
+import type { Level } from '@/data/learnTypes'; // NEW: easy / medium / hard type
 import { cn } from '@/lib/utils'; // cn joins class names
 
 // Saved progress shape written by each lesson on completion.
@@ -29,6 +31,13 @@ interface LessonProgress {
 type ProgressMap = Record<string, LessonProgress>;
 // One entry of the icon lookup.
 type IconMap = Record<string, LucideIcon>;
+
+// NEW: the three flashcard levels, in order, with a label and colours.
+const levels: { key: Level; label: string; badge: string; bar: string }[] = [
+  { key: 'easy', label: 'Easy', badge: 'bg-green-100 text-green-700', bar: 'from-green-400 to-emerald-500' }, // easy: green
+  { key: 'medium', label: 'Medium', badge: 'bg-amber-100 text-amber-700', bar: 'from-amber-400 to-orange-500' }, // medium: amber
+  { key: 'hard', label: 'Hard', badge: 'bg-rose-100 text-rose-700', bar: 'from-rose-400 to-pink-600' }, // hard: rose
+];
 
 // Icon per lesson id; unknown ids fall back to BookOpen at render time.
 const lessonIcons: IconMap = {
@@ -125,6 +134,35 @@ const Learn = () => { // the page: a function that returns UI
             />
           </div>
         </Card>
+
+        {/* NEW: flashcard lessons, grouped by level */}
+        <div className="mt-10"> {/* space above the new section */}
+          <h2 className="text-lg font-semibold">Flashcard lessons</h2> {/* section title */}
+          <p className="mt-1 text-sm text-muted-foreground">12 quick lessons, from warm-up to pro level.</p> {/* short explanation */}
+          {levels.map((lvl) => { // one block per level: easy, medium, hard
+            const items = flashLessons.filter((l) => l.level === lvl.key); // only the lessons of this level
+            return ( // the block for this level
+              <div key={lvl.key} className="mt-6"> {/* space between level blocks */}
+                <div className="flex items-center gap-3"> {/* row: level badge + count */}
+                  <Badge className={cn('hover:bg-transparent', lvl.badge)}>{lvl.label}</Badge> {/* coloured level badge */}
+                  <span className="text-sm text-muted-foreground">{items.length} lessons</span> {/* how many lessons in this level */}
+                </div>
+                <div className="mt-3 grid gap-4 md:grid-cols-2 lg:grid-cols-4"> {/* responsive grid of lesson tiles */}
+                  {items.map((lesson, i) => ( // one tile per lesson
+                    <Link key={lesson.id} to={`/learn/flash/${lesson.id}`} className="group"> {/* whole tile is a link to the lesson */}
+                      <Card className="relative h-full overflow-hidden p-4 transition-all duration-200 group-hover:-translate-y-1 group-hover:shadow-lg"> {/* tile lifts on hover */}
+                        <div className={cn('absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r', lvl.bar)} /> {/* coloured strip on top */}
+                        <p className="mt-2 text-xs font-semibold text-muted-foreground">Lesson {i + 1}</p> {/* lesson number inside the level */}
+                        <h3 className="mt-1 text-base font-semibold">{lesson.title}</h3> {/* lesson title */}
+                        <p className="mt-3 text-sm text-muted-foreground">{lesson.cards.length} cards · {lesson.minutes} min</p> {/* size and time */}
+                      </Card>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
 
         {/* row label above the grid */}
         <div className="mt-10 flex items-center justify-between">

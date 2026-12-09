@@ -41,6 +41,7 @@ const PostureLesson = lazy(() => import("./pages/PostureLesson")); // load lesso
 const VoiceLesson = lazy(() => import("./pages/VoiceLesson")); // load lesson 4 only when visited
 const ToneLesson = lazy(() => import("./pages/ToneLesson")); // load lesson 5 only when visited
 const StructureLesson = lazy(() => import("./pages/StructureLesson")); // load lesson 6 only when visited
+const FlashLessonPage = lazy(() => import("./pages/FlashLessonPage")); // our flashcard lesson page
 
 const queryClient = new QueryClient();
 
@@ -151,6 +152,7 @@ const App = () => (
               <Route path="/learn/voice-energy-and-volume" element={<VoiceLesson />} /> {/* this URL shows lesson 4 */}
               <Route path="/learn/tone-and-expression" element={<ToneLesson />} /> {/* this URL shows lesson 5 */}
               <Route path="/learn/structuring-your-thoughts" element={<StructureLesson />} /> {/* this URL shows lesson 6 */}
+              <Route path="/learn/flash/:id" element={<FlashLessonPage />} /> {/* any flashcard lesson by id */}
              <Route 
                 path="/learn" 
                 element={

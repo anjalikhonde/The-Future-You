@@ -1,0 +1,166 @@
+import { useMemo, useState } from "react"; // useState = memory, useMemo = remember a calculated value
+import { motion, AnimatePresence } from "framer-motion"; // motion = animated tags, AnimatePresence = animate things leaving the screen
+import type { FlashLesson, Card } from "../../data/learnTypes"; // import our lesson type and card type
+
+function Confetti() { // confetti burst for the recap card
+  const pieces = useMemo(() => Array.from({ length: 28 }, (_, i) => ({ // make 28 pieces once (like a list of 28 items)
+    id: i, // unique id for each piece
+    left: Math.random() * 100, // random horizontal start, in percent
+    delay: Math.random() * 0.4, // random delay so they don't all fall together
+    size: 6 + Math.random() * 8, // random size in pixels
+    color: ["#facc15", "#34d399", "#60a5fa", "#ffffff", "#f472b6"][i % 5], // pick a colour in turn
+    spin: Math.random() * 720 - 360, // random spin amount in degrees
+  })), []); // empty list = calculate only once
+  return ( // what shows on screen
+    <div className="pointer-events-none absolute inset-0 overflow-hidden"> {/* layer over the card, ignores clicks */}
+      {pieces.map((p) => ( // loop over every piece
+        <motion.span // one animated piece
+          key={p.id} // key helps React tell pieces apart
+          className="absolute top-0 block rounded-sm" // start at the top edge
+          style={{ left: `${p.left}%`, width: p.size, height: p.size, background: p.color }} // position, size and colour
+          initial={{ y: -20, opacity: 1, rotate: 0 }} // start above the card
+          animate={{ y: 380, opacity: 0, rotate: p.spin }} // fall down, fade out, spin
+          transition={{ duration: 1.8, delay: p.delay, ease: "easeIn" }} // how long and how it speeds up
+        />
+      ))}
+    </div>
+  );
+} // end of Confetti
+
+function FlipCard({ question, answer }: { question: string; answer: string }) { // 3D flip card
+  const [flipped, setFlipped] = useState(false); // remembers if the card is flipped
+  return ( // what shows on screen
+    <div> {/* outer box */}
+      <div style={{ perspective: 1000 }}> {/* perspective gives the 3D depth */}
+        <motion.div // the part that rotates
+          className="relative min-h-[130px]" // keeps space for the text
+          style={{ transformStyle: "preserve-3d" }} // keep both faces in 3D space
+          animate={{ rotateY: flipped ? 180 : 0 }} // rotate half a turn when flipped
+          transition={{ duration: 0.6 }} // takes 0.6 seconds
+        >
+          <div className="absolute inset-0" style={{ backfaceVisibility: "hidden" }}>{question}</div> {/* front face: question, hidden when turned away */}
+          <div className="absolute inset-0" style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}>{answer}</div> {/* back face: answer, pre-turned around */}
+        </motion.div>
+      </div>
+      <button onClick={() => setFlipped(!flipped)}>{flipped ? "Show question" : "Flip to see answer"}</button> {/* toggles the flip */}
+    </div>
+  );
+} // end of FlipCard
+
+function QuizCard({ question, options, answerIndex }: { question: string; options: string[]; answerIndex: number }) { // quiz card
+  const [picked, setPicked] = useState<number | null>(null); // which option was tapped, null = none yet
+  return ( // what shows on screen
+    <div> {/* outer box */}
+      <p>{question}</p> {/* the quiz question */}
+      {options.map((option, i) => ( // loop over every option
+        <motion.div // animated wrapper around each option
+          key={i} // key helps React tell rows apart
+          animate={ // choose the animation for this row
+            picked === i // is this the option the user tapped?
+              ? i === answerIndex // yes: was it the right one?
+                ? { scale: [1, 1.08, 1] } // right answer: small pop
+                : { x: [0, -10, 10, -10, 10, 0] } // wrong answer: shake left and right
+              : {} // not tapped: no animation
+          }
+          transition={{ duration: 0.4 }} // animation length
+        >
+          <button onClick={() => setPicked(i)} disabled={picked !== null}>{option}</button> {/* tap to answer, locked after first tap */}
+        </motion.div>
+      ))}
+      {picked !== null && ( // show the result only after a tap
+        <motion.p // result text fades in
+          className="mt-3 font-bold" // bold with space above
+          initial={{ opacity: 0, y: 8 }} // start slightly lower and invisible
+          animate={{ opacity: 1, y: 0 }} // move up and appear
+        >
+          {picked === answerIndex ? "Correct!" : "Not quite. Right answer: " + options[answerIndex]} {/* compare tapped index with the right one */}
+        </motion.p>
+      )}
+    </div>
+  );
+} // end of QuizCard
+
+function CardView({ card }: { card: Card }) { // shows ONE card (like when (card) in Kotlin)
+  switch (card.kind) { // check which kind of card this is
+    case "hook": // hook card
+      return <p>{card.text}</p>; // show its text
+    case "concept": // concept card
+      return <p>{card.text}</p>; // show its text
+    case "flip": // flip card
+      return <FlipCard question={card.question} answer={card.answer} />; // use FlipCard
+    case "saythis": // don't say / say this card
+      return <div><p>Don't say: {card.dont}</p><p className="mt-3">Say this: {card.say}</p></div>; // show both lines
+    case "quiz": // quiz card
+      return <QuizCard question={card.question} options={card.options} answerIndex={card.answerIndex} />; // use QuizCard
+    case "tryit": // try it now card
+      return <p>{card.task}</p>; // show the task
+    case "recap": // recap card
+      return <p>{card.text}</p>; // show the memory trick
+  } // end of the switch
+} // end of CardView
+
+const kindLabels: Record<string, string> = { // pretty name for each card kind
+  hook: "The problem", // hook label
+  concept: "The idea", // concept label
+  flip: "Flip card", // flip label
+  saythis: "Don't say / Say this", // saythis label
+  quiz: "Quick quiz", // quiz label
+  tryit: "Try it now", // tryit label
+  recap: "Remember", // recap label
+}; // end of labels
+
+const slide = { // how a card enters and leaves (like animation specs in Compose)
+  enter: (d: number) => ({ x: d * 60, opacity: 0 }), // new card starts to the side, invisible
+  center: { x: 0, opacity: 1 }, // new card rests in the middle, visible
+  exit: (d: number) => ({ x: d * -60, opacity: 0 }), // old card leaves to the opposite side
+}; // end of slide
+
+type Props = { lesson: FlashLesson }; // the input: one flashcard lesson
+
+export default function LessonPlayer({ lesson }: Props) { // the player component
+  const [index, setIndex] = useState(0); // which card we are on
+  const [dir, setDir] = useState(1); // slide direction: 1 = forward, -1 = back
+  const total = lesson.cards.length; // how many cards the lesson has
+  const card = lesson.cards[index]; // the card we are on right now
+  const percent = ((index + 1) / total) * 100; // progress in percent
+
+  const go = (step: number) => { // move to another card
+    setDir(step); // remember which way we are moving
+    setIndex(index + step); // change the card index
+  }; // end of go
+
+  return ( // what shows on screen
+    <div className="mx-auto max-w-md p-4"> {/* centred column, like a phone screen */}
+      <h2 className="text-2xl font-bold">{lesson.title}</h2> {/* big lesson title */}
+      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-gray-200"> {/* grey progress track */}
+        <motion.div className="h-full rounded-full bg-green-500" animate={{ width: `${percent}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} /> {/* green bar with a springy fill */}
+      </div>
+      <p className="mt-1 text-sm text-gray-500">Card {index + 1} of {total}</p> {/* small counter */}
+
+      <div className="relative mt-4 min-h-[280px] overflow-hidden rounded-3xl bg-gradient-to-br from-purple-500 to-pink-500 p-6 text-white shadow-xl"> {/* big gradient card, confetti stays inside */}
+        <AnimatePresence mode="wait" custom={dir} initial={false}> {/* lets the old card animate out before the new one comes in */}
+          <motion.div // the sliding card content
+            key={index} // new key = new card, which triggers the animation
+            custom={dir} // pass the direction to the slide spec
+            variants={slide} // use the enter / center / exit spec above
+            initial="enter" // start in the enter state
+            animate="center" // move to the center state
+            exit="exit" // leave using the exit state
+            transition={{ duration: 0.25 }} // animation length
+          >
+            <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">{kindLabels[card.kind]}</span> {/* pill with the card type */}
+            <div className="mt-4 text-lg font-medium [&_button]:mt-3 [&_button]:rounded-xl [&_button]:bg-white [&_button]:px-4 [&_button]:py-2 [&_button]:text-purple-700 [&_button:disabled]:opacity-70"> {/* text size + style every button inside */}
+              <CardView card={card} /> {/* the current card content */}
+            </div>
+          </motion.div>
+        </AnimatePresence>
+        {card.kind === "recap" && <Confetti key={index} />} {/* confetti only on the recap card */}
+      </div>
+
+      <div className="mt-4 flex justify-between"> {/* row for the two nav buttons */}
+        <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl border px-5 py-2 disabled:opacity-40" onClick={() => go(-1)} disabled={index === 0}>Back</motion.button> {/* back button with a press effect */}
+        <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl bg-green-600 px-5 py-2 text-white disabled:opacity-40" onClick={() => go(1)} disabled={index === total - 1}>Next</motion.button> {/* next button with a press effect */}
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"; // useState = memory, useMemo = remember a calculated value
+import { useEffect, useMemo, useRef, useState } from "react"; // useState = memory, useMemo = remember value, useRef = mutable box, useEffect = cleanup
 import { motion, AnimatePresence } from "framer-motion"; // motion = animated tags, AnimatePresence = animate things leaving the screen
 import type { FlashLesson, Card } from "../../data/learnTypes"; // import our lesson type and card type
 
@@ -80,6 +80,125 @@ function QuizCard({ question, options, answerIndex }: { question: string; option
   );
 } // end of QuizCard
 
+function SayThisCard({ mode = "say", dont, say }: { mode?: "say" | "do"; dont: string; say: string }) { // shows Don't say/do above Say/Do this
+  const isDo = mode === "do"; // check if this card is about physical actions
+  return ( // stack the red and green boxes
+    <div className="space-y-3"> {/* vertical gap between the two boxes */}
+      <div className="rounded-2xl bg-red-600/90 p-4 text-white shadow"> {/* big red box on top */}
+        <p className="text-xs font-bold uppercase tracking-wide opacity-90">{isDo ? "❌ Don't do" : "❌ Don't say"}</p> {/* red box label */}
+        <p className="mt-1 text-base font-medium">{dont}</p> {/* what to avoid */}
+      </div>
+      <div className="rounded-2xl bg-green-600/90 p-4 text-white shadow"> {/* big green box below */}
+        <p className="text-xs font-bold uppercase tracking-wide opacity-90">{isDo ? "✅ Do this" : "✅ Say this"}</p> {/* green box label */}
+        <p className="mt-1 text-base font-medium">{say}</p> {/* what to do or say */}
+      </div>
+    </div>
+  );
+} // end of SayThisCard
+
+type VoiceExample = Extract<Card, { kind: "voicedemo" }>["examples"][number]; // type for one voice demo example
+
+function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExample[] }) { // interactive voice demo card
+  const [active, setActive] = useState<"wrong" | "right" | null>(null); // which avatar is speaking right now
+  const [done, setDone] = useState<Record<string, boolean>>({}); // remembers which examples finished speaking
+  const timerRef = useRef<number | null>(null); // holds the pause timer between speech parts
+  const runIdRef = useRef(0); // tracks the current speech run so old callbacks stop
+  const supported = typeof window !== "undefined" && "speechSynthesis" in window; // check if browser can speak
+
+  const stopSpeech = () => { // stops any active speech and timers
+    runIdRef.current += 1; // invalidate any older speech callbacks
+    if (timerRef.current !== null) { // check if a pause timer is waiting
+      window.clearTimeout(timerRef.current); // cancel the waiting timer
+      timerRef.current = null; // clear the timer reference
+    }
+    if (supported) { // only call speechSynthesis if the browser supports it
+      window.speechSynthesis.cancel(); // stop any queued or playing speech
+    }
+    setActive(null); // clear the active avatar state
+  }; // end of stopSpeech
+
+  useEffect(() => () => stopSpeech(), []); // stop speech when leaving this card
+
+  const handleTap = (ex: VoiceExample) => { // runs when the user taps an avatar
+    if (active === ex.label) { // did the user tap the already-speaking avatar?
+      stopSpeech(); // yes: stop the speech
+      return; // exit early
+    }
+    stopSpeech(); // stop any other speech first
+    const myRun = ++runIdRef.current; // create a new id for this speech run
+    setActive(ex.label); // mark this avatar as active
+    if (!supported) { // if speechSynthesis is missing in this browser
+      setDone((prev) => ({ ...prev, [ex.label]: true })); // still mark as done so tip and bubble show
+      return; // skip speaking
+    }
+    const parts = ex.text.split(" | "); // split text on " | " to create real pauses
+    const speakPart = (i: number) => { // speaks one part at a time
+      if (runIdRef.current !== myRun) return; // stop if this run was cancelled
+      if (i >= parts.length) { // all parts finished
+        setActive(null); // stop bouncing
+        setDone((prev) => ({ ...prev, [ex.label]: true })); // show the tip line
+        return; // finish
+      }
+      const utter = new SpeechSynthesisUtterance(parts[i]); // create browser speech object
+      utter.rate = ex.rate; // set speaking speed
+      utter.pitch = ex.pitch; // set voice pitch
+      utter.onend = () => { // runs when this part finishes speaking
+        if (runIdRef.current !== myRun) return; // stop if cancelled
+        if (i + 1 < parts.length) { // more parts left to speak
+          timerRef.current = window.setTimeout(() => speakPart(i + 1), 600); // wait 600 ms then speak next part
+        } else { // this was the last part
+          setActive(null); // stop bouncing
+          setDone((prev) => ({ ...prev, [ex.label]: true })); // show the tip line
+        }
+      }; // end of onend
+      utter.onerror = () => { // handle speech errors cleanly
+        if (runIdRef.current !== myRun) return; // stop if cancelled
+        setActive(null); // stop bouncing
+        setDone((prev) => ({ ...prev, [ex.label]: true })); // show the tip line
+      }; // end of onerror
+      window.speechSynthesis.speak(utter); // start speaking this part
+    }; // end of speakPart
+    speakPart(0); // start with the first part
+  }; // end of handleTap
+
+  return ( // render the title and avatar buttons
+    <div className="space-y-3"> {/* stack title and examples */}
+      <p className="text-base font-semibold">{title}</p> {/* demo title */}
+      {!supported && <p className="text-xs opacity-85">Audio not supported on this browser</p>} {/* fallback note */}
+      <div className="grid grid-cols-2 gap-3"> {/* two avatars side by side */}
+        {examples.map((ex) => { // loop over wrong and right examples
+          const isWrong = ex.label === "wrong"; // true for the wrong example
+          const isActive = active === ex.label; // true while this avatar is speaking
+          const showBubble = isActive || done[ex.label]; // show bubble while speaking or after
+          const bubbleText = ex.text.replace(/ \| /g, " ⏸ "); // show pauses as ⏸ in the bubble
+          return ( // one avatar column
+            <div key={ex.label} className="flex flex-col items-center"> {/* center avatar and text */}
+              <motion.button // tappable avatar button
+                type="button" // prevent form submit
+                onClick={() => handleTap(ex)} // tap to start or stop speech
+                className="!mt-0 flex w-full flex-col items-center !rounded-2xl !bg-white/20 !p-3 !text-white hover:!bg-white/30" // translucent card button
+                animate={isActive ? { y: [0, -8, 0], scale: [1, 1.08, 1] } : { y: 0, scale: 1 }} // bounce while speaking
+                transition={isActive ? { duration: 0.6, repeat: Infinity } : { duration: 0.2 }} // repeat bounce until stopped
+              >
+                <span className="text-5xl">{isWrong ? "😵‍💫" : "😎"}</span> {/* cartoon emoji face */}
+                <span className="mt-1 text-xs font-bold uppercase tracking-wide">{isWrong ? "Wrong way" : "Right way"}</span> {/* avatar label */}
+              </motion.button>
+              {showBubble && ( // speech bubble shown after tapping
+                <div className="mt-2 w-full rounded-xl bg-white p-2.5 text-xs font-normal text-slate-800 shadow"> {/* white speech bubble */}
+                  {bubbleText} {/* spoken text with ⏸ markers */}
+                </div>
+              )}
+              {done[ex.label] && ( // tip shown after speaking finishes
+                <p className="mt-1.5 text-center text-xs font-medium opacity-95">{ex.tip}</p> // helpful tip under avatar
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+} // end of VoiceDemoCard
+
 function CardView({ card }: { card: Card }) { // shows ONE card (like when (card) in Kotlin)
   switch (card.kind) { // check which kind of card this is
     case "hook": // hook card
@@ -88,8 +207,10 @@ function CardView({ card }: { card: Card }) { // shows ONE card (like when (card
       return <p>{card.text}</p>; // show its text
     case "flip": // flip card
       return <FlipCard question={card.question} answer={card.answer} />; // use FlipCard
-    case "saythis": // don't say / say this card
-      return <div><p>Don't say: {card.dont}</p><p className="mt-3">Say this: {card.say}</p></div>; // show both lines
+    case "saythis": // don't say / say this (or don't do / do this) card
+      return <SayThisCard mode={card.mode} dont={card.dont} say={card.say} />; // use SayThisCard
+    case "voicedemo": // voice demo card
+      return <VoiceDemoCard title={card.title} examples={card.examples} />; // use VoiceDemoCard
     case "quiz": // quiz card
       return <QuizCard question={card.question} options={card.options} answerIndex={card.answerIndex} />; // use QuizCard
     case "tryit": // try it now card
@@ -104,6 +225,7 @@ const kindStyle: Record<Card["kind"], { label: string; icon: string; bg: string 
   concept: { label: "The idea", icon: "💡", bg: "from-amber-500 to-yellow-500" }, // concept: yellow
   flip: { label: "Flip card", icon: "🔄", bg: "from-sky-500 to-indigo-500" }, // flip: blue
   saythis: { label: "Don't say / Say this", icon: "🗣️", bg: "from-teal-500 to-emerald-500" }, // saythis: green
+  voicedemo: { label: "Hear it", icon: "🎧", bg: "from-indigo-500 to-cyan-500" }, // voicedemo: indigo-cyan
   quiz: { label: "Quick quiz", icon: "🎯", bg: "from-purple-500 to-fuchsia-500" }, // quiz: purple
   tryit: { label: "Try it now", icon: "⚡", bg: "from-orange-500 to-red-500" }, // tryit: orange
   recap: { label: "Remember", icon: "🏆", bg: "from-pink-500 to-purple-600" }, // recap: pink

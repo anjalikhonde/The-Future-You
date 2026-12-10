@@ -57,7 +57,7 @@ export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard les
       { kind: "flip", question: "Where do your eyes go when you speak to a group?", answer: "Right, left, and center, so everyone feels included." }, // card 3
       { kind: "flip", question: "Why does eye contact matter?", answer: "It builds trust. People believe you more when you look at them." }, // extra card
       { kind: "flip", question: "What are common slouch mistakes?", answer: "Rounded shoulders, head pushed forward, and leaning on the desk. Fix it: spine straight, shoulders down." }, // extra card
-      { kind: "saythis", dont: "Look at the floor, hide your hands, fidget.", say: "Spine straight, hands visible, face relaxed." }, // card 4
+      { kind: "saythis", mode: "do", dont: "Look at the floor, hide your hands, fidget.", say: "Spine straight, hands visible, face relaxed." }, // card 4 (physical action)
       { kind: "quiz", question: "Which one is a power posture?", options: ["Slouching with hands in pockets.", "Spine straight, hands moving and visible.", "Arms crossed tightly."], answerIndex: 1 }, // card 5 (B = 1)
       { kind: "tryit", task: "Record a 30-second video of yourself speaking. Check your spine, hands, face and eyes." }, // card 6
       { kind: "recap", text: "Spine, hands, face, eyes." }, // card 7
@@ -71,6 +71,14 @@ export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard les
     cards: [ // the 7 cards
       { kind: "hook", text: "Same words, different voice, completely different result." }, // card 1
       { kind: "concept", text: "3P = Pitch (high or low), Pace (speed), Pause (silence)." }, // card 2
+      { // voice demo card right after the concept card
+        kind: "voicedemo", // voice demo card type
+        title: "Hear the 3 Ps in action", // short title for the demo
+        examples: [ // wrong vs right voice examples
+          { label: "wrong", text: "Um, so like, I don't know what you are doing, uh, but, like, we should just, you know, start", rate: 1.6, pitch: 1.2, tip: "Too fast, no pauses, filler words (um, uh, like)" }, // wrong example
+          { label: "right", text: "I know what you are doing. | Let's start with the plan. | First, the budget.", rate: 0.9, pitch: 1.0, tip: "Slow pace, clear pauses, steady pitch" }, // right example
+        ], // end of examples
+      }, // end of voicedemo card
       { kind: "flip", question: "What does Pitch mean?", answer: "How high or low your voice sounds." }, // card 3
       { kind: "flip", question: "How do you add energy to your voice?", answer: "Use more volume on key words and smile while you speak. People can hear a smile in your voice." }, // extra card
       { kind: "saythis", dont: "Speak in one flat tone at full speed.", say: "Change your pitch, slow down on key words, and pause after them." }, // card 4
@@ -195,7 +203,7 @@ export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard les
       { kind: "hook", text: "Your heart is racing, your hands are shaking, and you have to speak in one minute." }, // card 1
       { kind: "concept", text: "Slow breathing tells your body it is safe. Relax your shoulders, pause, then start." }, // card 2
       { kind: "flip", question: "How should you breathe to calm your nerves?", answer: "Breathe in slowly through your nose, then breathe out even more slowly." }, // card 3
-      { kind: "saythis", dont: "Rush into your first sentence with your shoulders up near your ears.", say: "Breathe out, drop your shoulders, pause for one second, then begin." }, // card 4
+      { kind: "saythis", mode: "do", dont: "Rush into your first sentence with your shoulders up near your ears.", say: "Breathe out, drop your shoulders, pause for one second, then begin." }, // card 4 (physical action)
       { kind: "quiz", question: "What does slow breathing do?", options: ["It tells your body you are safe and calms your nerves.", "It makes you speak faster.", "It hides your voice."], answerIndex: 0 }, // card 5 (A = 0)
       { kind: "tryit", task: "Take 3 slow breaths, drop your shoulders, sit or stand tall, then say your name out loud." }, // card 6
       { kind: "recap", text: "Breathe, drop your shoulders, pause, reset your posture." }, // card 7

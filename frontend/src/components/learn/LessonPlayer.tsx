@@ -99,15 +99,15 @@ function CardView({ card }: { card: Card }) { // shows ONE card (like when (card
   } // end of the switch
 } // end of CardView
 
-const kindLabels: Record<string, string> = { // pretty name for each card kind
-  hook: "The problem", // hook label
-  concept: "The idea", // concept label
-  flip: "Flip card", // flip label
-  saythis: "Don't say / Say this", // saythis label
-  quiz: "Quick quiz", // quiz label
-  tryit: "Try it now", // tryit label
-  recap: "Remember", // recap label
-}; // end of labels
+const kindStyle: Record<Card["kind"], { label: string; icon: string; bg: string }> = { // one style object per card kind (like a Map in Kotlin)
+  hook: { label: "The problem", icon: "😬", bg: "from-rose-500 to-orange-500" }, // hook: warm red-orange
+  concept: { label: "The idea", icon: "💡", bg: "from-amber-500 to-yellow-500" }, // concept: yellow
+  flip: { label: "Flip card", icon: "🔄", bg: "from-sky-500 to-indigo-500" }, // flip: blue
+  saythis: { label: "Don't say / Say this", icon: "🗣️", bg: "from-teal-500 to-emerald-500" }, // saythis: green
+  quiz: { label: "Quick quiz", icon: "🎯", bg: "from-purple-500 to-fuchsia-500" }, // quiz: purple
+  tryit: { label: "Try it now", icon: "⚡", bg: "from-orange-500 to-red-500" }, // tryit: orange
+  recap: { label: "Remember", icon: "🏆", bg: "from-pink-500 to-purple-600" }, // recap: pink
+}; // end of kindStyle
 
 const slide = { // how a card enters and leaves (like animation specs in Compose)
   enter: (d: number) => ({ x: d * 60, opacity: 0 }), // new card starts to the side, invisible
@@ -137,7 +137,7 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
       </div>
       <p className="mt-1 text-sm text-gray-500">Card {index + 1} of {total}</p> {/* small counter */}
 
-      <div className="relative mt-4 min-h-[280px] overflow-hidden rounded-3xl bg-gradient-to-br from-purple-500 to-pink-500 p-6 text-white shadow-xl"> {/* big gradient card, confetti stays inside */}
+      <div className={`relative mt-4 min-h-[280px] overflow-hidden rounded-3xl bg-gradient-to-br ${kindStyle[card.kind].bg} p-6 text-white shadow-xl transition-colors`}> {/* card colour now depends on the card kind */}
         <AnimatePresence mode="wait" custom={dir} initial={false}> {/* lets the old card animate out before the new one comes in */}
           <motion.div // the sliding card content
             key={index} // new key = new card, which triggers the animation
@@ -148,7 +148,7 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
             exit="exit" // leave using the exit state
             transition={{ duration: 0.25 }} // animation length
           >
-            <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">{kindLabels[card.kind]}</span> {/* pill with the card type */}
+            <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">{kindStyle[card.kind].icon} {kindStyle[card.kind].label}</span> {/* pill with the card icon and type */}
             <div className="mt-4 text-lg font-medium [&_button]:mt-3 [&_button]:rounded-xl [&_button]:bg-white [&_button]:px-4 [&_button]:py-2 [&_button]:text-purple-700 [&_button:disabled]:opacity-70"> {/* text size + style every button inside */}
               <CardView card={card} /> {/* the current card content */}
             </div>

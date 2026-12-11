@@ -114,7 +114,7 @@ export default function Play() {
               </div>
 
               <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">
-                Build Real Confidence, <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-teal-300 to-green-300">Level by Level.</span>
+                Build Real Confidence, <span className="text-emerald-300 underline decoration-emerald-400/60 underline-offset-4">Level by Level.</span>
               </h1>
 
               <p className="text-emerald-100/80 text-sm md:text-base leading-relaxed">

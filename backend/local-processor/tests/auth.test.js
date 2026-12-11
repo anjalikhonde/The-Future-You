@@ -1,6 +1,9 @@
 // Authentication and per-user isolation tests for server.js.
 // The Supabase client is mocked; no real project, users or rows are touched.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 // Dummy credentials so server.js can create its (immediately replaced) client.
 process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://127.0.0.1:54321';
@@ -10,7 +13,9 @@ process.env.ENABLE_QUEUE = 'false';
 
 // Imported after the env is set so the server never loads real credentials.
 const { default: serverModule } = await import('../server.js');
-const { app, setSupabaseClient } = serverModule;
+const { app, setSupabaseClient, setPlayScoresFile } = serverModule;
+
+const tempScoresFile = path.join(os.tmpdir(), `future-you-play-scores-${process.pid}.json`);
 
 const TOKENS = {
   'token-a': { id: 'user-a', email: 'a@example.test' },
@@ -34,6 +39,7 @@ function seed() {
     ],
     recordings: [],
     companion_messages: [],
+    play_scores: [],
   };
 }
 
@@ -171,17 +177,22 @@ async function request(path, { method = 'GET', token, body } = {}) {
 beforeAll(async () => {
   mock = createMockSupabase();
   setSupabaseClient(mock);
+  setPlayScoresFile(tempScoresFile);
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
   });
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
-afterAll(() => new Promise((resolve) => server.close(resolve)));
+afterAll(async () => {
+  if (fs.existsSync(tempScoresFile)) fs.unlinkSync(tempScoresFile);
+  await new Promise((resolve) => server.close(resolve));
+});
 
 beforeEach(() => {
   db = seed();
   setSupabaseClient(mock);
+  if (fs.existsSync(tempScoresFile)) fs.unlinkSync(tempScoresFile);
 });
 
 describe('authentication', () => {
@@ -298,5 +309,60 @@ describe('per-user isolation', () => {
     });
     expect(res.status).toBe(201);
     expect(res.json.user_id).toBe('user-a');
+  });
+});
+
+describe('play leaderboard & score persistence', () => {
+  it('requires authentication for play score submission and leaderboard', async () => {
+    const postRes = await request('/api/play/score', {
+      method: 'POST',
+      body: { levelId: 'level-1', score: 85 },
+    });
+    expect(postRes.status).toBe(401);
+
+    const getRes = await request('/api/leaderboard/level-1');
+    expect(getRes.status).toBe(401);
+  });
+
+  it('rejects submitting a play score for another userId (403)', async () => {
+    const res = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { userId: 'user-b', levelId: 'level-1', score: 92 },
+    });
+    expect(res.status).toBe(403);
+    expect(db.play_scores).toHaveLength(0);
+  });
+
+  it('keeps best score per user and ranks real members cleanly', async () => {
+    const first = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-2', score: 78, stars: 2, xp: 60, displayName: 'Alice' },
+    });
+    expect(first.status).toBe(200);
+    expect(first.json.ok).toBe(true);
+
+    // Lower replay score should not overwrite best score
+    await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-2', score: 65, stars: 1, xp: 20 },
+    });
+
+    await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-b',
+      body: { levelId: 'level-2', score: 91, stars: 3, xp: 100, displayName: 'Bob' },
+    });
+
+    const board = await request('/api/leaderboard/level-2', { token: 'token-a' });
+    expect(board.status).toBe(200);
+    expect(board.json.entries).toHaveLength(2);
+    expect(board.json.entries[0].user_id).toBe('user-b');
+    expect(board.json.entries[0].score).toBe(91);
+    expect(board.json.entries[1].user_id).toBe('user-a');
+    expect(board.json.entries[1].score).toBe(78);
+    expect(db.play_scores.some((row) => row.level_number === 2)).toBe(true);
   });
 });

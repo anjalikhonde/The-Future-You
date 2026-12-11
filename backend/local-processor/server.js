@@ -1,10 +1,12 @@
 const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 // const fetch = require('node-fetch'); // Native fetch is available in Node 18+
 const cors = require('cors');
+const { SCORE_WEIGHTS, computeScores } = require('./scoring');
 
 // Always read this service's own .env, regardless of the directory it is started from.
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -51,15 +53,11 @@ async function getCoherenceModel() {
     console.log("Loading Coherence Model (Xenova/bert-base-uncased)...");
     try {
         const { pipeline } = await import('@xenova/transformers');
-        
-        // Switched to public model 'bert-base-uncased' and 'feature-extraction' task
-        // Removed auth token requirement
         coherencePipeline = await pipeline('feature-extraction', 'Xenova/bert-base-uncased');
         console.log("Coherence Model Loaded.");
     } catch (e) {
-        console.error("Warning: Coherence model failed. Skipping Thought Structure analysis.", e);
-        // Fallback to a dummy function that returns a non-empty array to simulate success
-        coherencePipeline = async () => [[0.1, 0.2, 0.3]]; 
+        console.error("Warning: Coherence model failed. Marking Phase 1 structure score unavailable:", e);
+        return null;
     }
   }
   return coherencePipeline;
@@ -237,125 +235,86 @@ async function processRecording(recording_id, video_path) {
               const results = JSON.parse(pythonData);
               console.log('Analysis results parsed successfully.');
 
-              // Calculate derived metrics
-              const duration = results.duration || 1;
-              const allWords = results.transcript.split(' ').filter(w => w.trim().length > 0).length;
-              const fillerCount = results.filler_count || 0;
-              const effectiveWords = Math.max(1, allWords - fillerCount);
-              const wpm = Math.round(effectiveWords / (duration / 60));
-              
-              // --- SCORING ALGORITHMS ---
-              const durationMin = Math.max(duration / 60, 0.01);
-              const dfm = results.filler_count / durationMin;
-              const fluencyScore = Math.round(100 * Math.exp(-0.15 * Math.max(0, dfm - 1)));
-
-              const rawPacingScore = 100 * Math.exp(-Math.pow(wpm - 145, 2) / (2 * Math.pow(50, 2)));
-              let consistencyPenalty = results.wpm_std_dev || 0;
-              if (wpm >= 130 && wpm <= 170) consistencyPenalty = 0;
-              const pacingScore = Math.max(0, Math.round(rawPacingScore - consistencyPenalty));
-              
-              const clarityScore = Math.round((fluencyScore + pacingScore) / 2);
-
-              const visibilityRatio = results.posture_score || 0;
-              const slope = results.average_shoulder_slope || 0;
-              const alignmentScore = Math.max(0, 50 * (1 - (slope / 0.2)));
-              const offset = results.average_centering_offset || 0;
-              const centeringScore = Math.max(0, 50 * (1 - (offset / 0.3)));
-              const confidenceScore = Math.round(visibilityRatio * (alignmentScore + centeringScore));
-
-              // Tone Analysis
+              // Tone & Phase 1 fallback structure Analysis
               let toneScore = 60;
               let sentimentLabel = "Neutral";
-              let structureScore = 0;
-              let coherenceIssue = false;
+              let phase1StructureScore = null;
               let detectedEmotions = []; // Store all detected emotions for frontend
 
               try {
                 if (results.transcript && results.transcript.trim().length > 0) {
                     const emotionClassifier = await getEmotionModel();
                     const coherenceClassifier = await getCoherenceModel();
-                    
-                    // Coherence Check
-                    const sentences = results.transcript.match(/[^.!?]+[.!?]+/g) || [results.transcript];
-                    let coherentSentences = 0;
-                    let totalSentences = 0;
-                    
-                    for (const sentence of sentences) {
-                        if (sentence.trim().length < 10) continue;
-                        try {
-                            const output = await coherenceClassifier(sentence.trim());
-                            if (output && output.data) {
-                                totalSentences++;
-                                const data = output.data;
-                                let sum = 0;
-                                for (let i = 0; i < data.length; i++) sum += data[i];
-                                const mean = sum / data.length;
-                                let squaredDiffSum = 0;
-                                for (let i = 0; i < data.length; i++) squaredDiffSum += Math.pow(data[i] - mean, 2);
-                                const variance = squaredDiffSum / data.length;
-                                if (variance > 0.01) coherentSentences++;
-                            }
-                        } catch (e) {}
-                    }
-                    
-                    if (totalSentences > 0) {
-                        const ratio = coherentSentences / totalSentences;
-                        structureScore = Math.round(60 + (ratio * 35));
-                    } else {
-                        structureScore = 95;
+
+                    if (coherenceClassifier) {
+                      const sentences = results.transcript.match(/[^.!?]+[.!?]+/g) || [results.transcript];
+                      let coherentSentences = 0;
+                      let totalSentences = 0;
+
+                      for (const sentence of sentences) {
+                          if (sentence.trim().length < 10) continue;
+                          try {
+                              const output = await coherenceClassifier(sentence.trim());
+                              if (output && output.data) {
+                                  totalSentences++;
+                                  const data = output.data;
+                                  let sum = 0;
+                                  for (let i = 0; i < data.length; i++) sum += data[i];
+                                  const mean = sum / data.length;
+                                  let squaredDiffSum = 0;
+                                  for (let i = 0; i < data.length; i++) squaredDiffSum += Math.pow(data[i] - mean, 2);
+                                  const variance = squaredDiffSum / data.length;
+                                  if (variance > 0.01) coherentSentences++;
+                              }
+                          } catch (e) {}
+                      }
+
+                      if (totalSentences > 0) {
+                          const ratio = coherentSentences / totalSentences;
+                          phase1StructureScore = Math.round(60 + (ratio * 35));
+                      }
                     }
 
                     // Multi-Emotion Analysis (replaced binary sentiment)
-                    const textToAnalyze = results.transcript.substring(0, 1500); 
+                    const textToAnalyze = results.transcript.substring(0, 1500);
                     const emotionOutput = await emotionClassifier(textToAnalyze);
-                    
+
                     if (emotionOutput && emotionOutput.length > 0) {
-                        // emotionOutput is an array of { label, score } sorted by score desc
-                        // Labels: anger, anticipation, disgust, fear, joy, love, optimism, pessimism, sadness, surprise, trust
-                        
-                        // Define weights: positive emotions boost score, negative emotions reduce it
                         const emotionWeights = {
                             'joy': 1.0,
                             'love': 0.9,
                             'optimism': 0.8,
                             'trust': 0.7,
                             'anticipation': 0.6,
-                            'surprise': 0.5, // neutral-ish
+                            'surprise': 0.5,
                             'sadness': 0.3,
                             'fear': 0.25,
                             'pessimism': 0.2,
                             'disgust': 0.15,
                             'anger': 0.1
                         };
-                        
-                        // Calculate weighted tone score
+
                         let weightedSum = 0;
                         let totalWeight = 0;
-                        // Using outer detectedEmotions variable
-                        
+
                         for (const emotion of emotionOutput) {
                             const weight = emotionWeights[emotion.label] || 0.5;
-                            // Only count emotions with confidence > 0.1
                             if (emotion.score > 0.1) {
                                 detectedEmotions.push({ label: emotion.label, confidence: Math.round(emotion.score * 100) });
                                 weightedSum += emotion.score * weight;
                                 totalWeight += emotion.score;
                             }
                         }
-                        
+
                         if (totalWeight > 0) {
-                            // Normalize to 0-1 range, then scale to 50-100 for tone score
                             const normalizedScore = weightedSum / totalWeight;
                             toneScore = Math.round(50 + (normalizedScore * 50));
                         }
-                        
-                        // Pick dominant emotion as label
+
                         const dominant = emotionOutput[0];
                         sentimentLabel = dominant.label.charAt(0).toUpperCase() + dominant.label.slice(1);
-                        
-                        // Store all detected emotions for richer frontend display
+
                         if (detectedEmotions.length > 0) {
-                            // Will be stored in key_insights.sentiment.emotions
                             console.log(`Detected emotions: ${detectedEmotions.map(e => `${e.label}(${e.confidence}%)`).join(', ')}`);
                         }
                     }
@@ -363,17 +322,6 @@ async function processRecording(recording_id, video_path) {
               } catch (sentimentError) {
                 console.error("Emotion Analysis Failed:", sentimentError);
               }
-
-              // Energy
-              const rms = results.average_rms || 1;
-              const db = 20 * Math.log10(rms);
-              let energyScore = 100;
-              if (db < 40) energyScore = Math.max(0, Math.round((db / 40) * 50));
-              else if (db > 80) energyScore = Math.max(0, Math.round(100 - ((db - 80) * 2)));
-
-              const overallScore = Math.round(
-                (clarityScore * 0.35) + (confidenceScore * 0.25) + (toneScore * 0.20) + (energyScore * 0.20)
-              );
 
               // ==========================================
               // PHASE 2: ADVANCED AI ENGINE (v1.6.5)
@@ -425,44 +373,90 @@ async function processRecording(recording_id, video_path) {
 
               } catch (advError) {
                   console.error("Advanced AI Pipeline Error:", advError);
-                  // Non-blocking: we proceed with basic metrics if this fails
+                  // Non-blocking: we proceed with Phase 1 metrics if this fails
               } finally {
                   // Cleanup transcript file
                   try { if (fs.existsSync(transcriptPath)) fs.unlinkSync(transcriptPath); } catch (e) {}
               }
 
+              // Compute canonical 4-metric overall & sub-scores AFTER Phase 2 completes
+              const scored = computeScores(results, {
+                toneScore,
+                phase1StructureScore,
+                advancedMetrics,
+              });
+
               const feedbackData = {
                 recording_id: recording_id,
-                overall_score: overallScore,
-                clarity_score: clarityScore,
-                pace_score: pacingScore,
-                tone_score: toneScore,
-                pace_score: pacingScore,
-                tone_score: toneScore,
-                confidence_score: confidenceScore,
-                energy_score: energyScore,
-                advanced_metrics: advancedMetrics, // New Phase 2 data
-                filler_words_count: results.filler_count,
-
+                overall_score: scored.overallScore,
+                clarity_score: scored.clarityScore,
+                pace_score: scored.pacingScore,
+                tone_score: scored.toneScore,
+                confidence_score: scored.confidenceScore,
+                energy_score: scored.energyScore,
+                structure_score: scored.structureScore,
+                advanced_metrics: advancedMetrics,
+                filler_words_count: results.filler_count || 0,
                 stutter_count: results.stutter_count || 0,
-                strengths: ["Good effort", "Clear audio"], 
-                improvements: ["Practice pacing", "Reduce filler words"],
+                strengths: scored.strengths,
+                improvements: scored.improvements,
                 key_insights: {
-                  clarity: { score: clarityScore, wpm: wpm, filler_word_count: results.filler_count, filler_words_detected: results.filler_words_detected || [] },
-                  pacing: { score: pacingScore, feedback: wpm < 120 ? "Too slow" : (wpm > 160 ? "Too fast" : "Perfect"), words_per_minute: wpm, consistency_penalty: Math.round(consistencyPenalty) },
-                  sentiment: { score: sentimentLabel, confidence_level: "Medium", structure_score: structureScore, emotions: detectedEmotions },
-                  posture: { score: confidenceScore, issues_detected: [], details: { alignment_score: Math.round(alignmentScore), centering_score: Math.round(centeringScore), visibility_score: Math.round(visibilityRatio * 100), posture_ratio: results.average_posture_ratio || 0 } },
+                  clarity: {
+                    score: scored.clarityScore,
+                    wpm: scored.wpm,
+                    filler_word_count: results.filler_count || 0,
+                    filler_words_detected: results.filler_words_detected || [],
+                  },
+                  pacing: {
+                    score: scored.pacingScore,
+                    feedback: scored.wpm < 120 ? "Too slow" : (scored.wpm > 160 ? "Too fast" : "Perfect"),
+                    words_per_minute: scored.wpm,
+                    consistency_penalty: Math.round(scored.consistencyPenalty),
+                  },
+                  sentiment: {
+                    score: sentimentLabel,
+                    confidence_level: detectedEmotions[0] ? `${detectedEmotions[0].confidence}%` : "Unavailable",
+                    structure_score: scored.structureScore,
+                    emotions: detectedEmotions,
+                  },
+                  posture: {
+                    score: scored.confidenceScore,
+                    available: scored.postureAvailable,
+                    issues_detected: [],
+                    details: scored.postureAvailable
+                      ? {
+                          alignment_score: scored.alignmentScore != null ? Math.round(scored.alignmentScore) : null,
+                          centering_score: scored.centeringScore != null ? Math.round(scored.centeringScore) : null,
+                          visibility_score: scored.visibilityRatio != null ? Math.round(scored.visibilityRatio * 100) : null,
+                          posture_ratio: results.average_posture_ratio ?? null,
+                        }
+                      : null,
+                  },
+                  scoring_model: {
+                    version: 'v2-4metric',
+                    weights: SCORE_WEIGHTS,
+                    phase2_integrated: scored.phase2Integrated,
+                  },
                   transcript: results.transcript,
-                  timeline: results.timeline || []
-                }
+                  word_timestamps: results.word_timestamps || [],
+                  timeline: results.timeline || [],
+                },
               };
 
               // Insert into Supabase
               const { error: insertError } = await supabase.from('feedback').insert([feedbackData]);
               if (insertError) throw new Error(`Supabase insert failed: ${insertError.message}`);
               
-              // Update recording status
-              await supabase.from('recordings').update({ status: 'completed' }).eq('id', recording_id);
+              // Update recording status and clear active worker lease
+              await supabase
+                .from('recordings')
+                .update({
+                  status: 'completed',
+                  processing_worker_id: null,
+                  processing_lease_until: null,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', recording_id);
               console.log('Processing completed successfully.');
               
               // SUCCESS CLEANUP
@@ -473,14 +467,30 @@ async function processRecording(recording_id, video_path) {
 
             } catch (parseError) {
               console.error('Error parsing results:', parseError);
-              await supabase.from('recordings').update({ status: 'failed' }).eq('id', recording_id);
+              await supabase
+                .from('recordings')
+                .update({
+                  status: 'failed',
+                  processing_worker_id: null,
+                  processing_lease_until: null,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', recording_id);
               // ERROR CLEANUP 1
               try { if (fs.existsSync(localVideoPath)) fs.unlinkSync(localVideoPath); } catch (e) {}
               reject(parseError);
             }
           } else {
             console.error('Worker failed with code:', code);
-            await supabase.from('recordings').update({ status: 'failed' }).eq('id', recording_id);
+            await supabase
+              .from('recordings')
+              .update({
+                status: 'failed',
+                processing_worker_id: null,
+                processing_lease_until: null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', recording_id);
             // ERROR CLEANUP 2
             try { if (fs.existsSync(localVideoPath)) fs.unlinkSync(localVideoPath); } catch (e) {}
             reject(new Error(`Worker failed with code ${code}: ${pythonError}`));
@@ -490,7 +500,136 @@ async function processRecording(recording_id, video_path) {
 
   } catch (error) {
     console.error('Processing error:', error);
-    await supabase.from('recordings').update({ status: 'failed' }).eq('id', recording_id);
+    await supabase
+      .from('recordings')
+      .update({
+        status: 'failed',
+        processing_worker_id: null,
+        processing_lease_until: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', recording_id);
+  }
+}
+
+// Worker queue coordination: lease-based atomic claim & stale-job recovery
+const workerId = process.env.WORKER_ID || `${os.hostname()}-${process.pid}`;
+const workerLeaseMs = Number(process.env.WORKER_LEASE_MS) || 15 * 60 * 1000;
+const retentionHours = Number(process.env.VIDEO_RETENTION_HOURS) || 48;
+let lastRetentionSweepAt = 0;
+
+async function recoverExpiredLeases() {
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase
+    .from('recordings')
+    .update({
+      status: 'uploaded',
+      processing_worker_id: null,
+      processing_started_at: null,
+      processing_lease_until: null,
+      updated_at: nowIso,
+    })
+    .eq('status', 'processing')
+    .lt('processing_lease_until', nowIso);
+
+  if (error && !String(error.message || '').includes('processing_lease_until')) {
+    console.error('Error recovering expired leases:', error);
+  }
+}
+
+async function claimNextJob() {
+  await recoverExpiredLeases();
+
+  const { data: candidates, error } = await supabase
+    .from('recordings')
+    .select('id, video_url')
+    .eq('status', 'uploaded')
+    .order('created_at', { ascending: true })
+    .limit(1);
+
+  if (error) {
+    console.error('Error fetching job:', error);
+    return { job: null, lostRace: false };
+  }
+
+  const candidate = Array.isArray(candidates) ? candidates[0] : null;
+  if (!candidate) {
+    return { job: null, lostRace: false };
+  }
+
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const leaseUntilIso = new Date(now + workerLeaseMs).toISOString();
+
+  // Conditional update acts as compare-and-swap on status='uploaded' so multiple workers cannot double-claim.
+  const { data: claimed, error: claimError } = await supabase
+    .from('recordings')
+    .update({
+      status: 'processing',
+      processing_worker_id: workerId,
+      processing_started_at: nowIso,
+      processing_lease_until: leaseUntilIso,
+      updated_at: nowIso,
+    })
+    .eq('id', candidate.id)
+    .eq('status', 'uploaded')
+    .select('id, video_url')
+    .maybeSingle();
+
+  if (claimError) {
+    console.error('Error claiming job:', claimError);
+    return { job: null, lostRace: false };
+  }
+
+  if (!claimed) {
+    return { job: null, lostRace: true };
+  }
+
+  return { job: claimed, lostRace: false };
+}
+
+function normalizeStorageObjectPath(videoUrl) {
+  if (!videoUrl || typeof videoUrl !== 'string') return null;
+  if (!videoUrl.startsWith('http')) return videoUrl.replace(/^\/+/, '');
+  const marker = '/recordings/';
+  const idx = videoUrl.indexOf(marker);
+  if (idx === -1) return null;
+  return videoUrl.slice(idx + marker.length).split('?')[0];
+}
+
+async function cleanupExpiredStorageVideos() {
+  const now = Date.now();
+  if (now - lastRetentionSweepAt < 30 * 60 * 1000) return;
+  lastRetentionSweepAt = now;
+
+  try {
+    const cutoffIso = new Date(now - retentionHours * 60 * 60 * 1000).toISOString();
+    const { data: expired, error } = await supabase
+      .from('recordings')
+      .select('id, video_url')
+      .eq('status', 'completed')
+      .is('source_deleted_at', null)
+      .lt('created_at', cutoffIso)
+      .limit(20);
+
+    if (error || !Array.isArray(expired) || expired.length === 0) return;
+
+    for (const rec of expired) {
+      const storagePath = normalizeStorageObjectPath(rec.video_url);
+      if (storagePath) {
+        const { error: rmError } = await supabase.storage.from('recordings').remove([storagePath]);
+        if (rmError) {
+          console.error(`Retention delete failed for ${rec.id}:`, rmError.message);
+          continue;
+        }
+      }
+      await supabase
+        .from('recordings')
+        .update({ source_deleted_at: new Date().toISOString() })
+        .eq('id', rec.id);
+    }
+  } catch (err) {
+    console.error('Retention sweep error:', err);
   }
 }
 
@@ -498,37 +637,23 @@ async function processRecording(recording_id, video_path) {
 let isProcessing = false;
 async function processQueue() {
   if (isProcessing) return;
-  
-  try {
-    // Fetch next job
-    const { data: job, error } = await supabase
-      .from('recordings')
-      .select('id, video_url')
-      .eq('status', 'uploaded')
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
 
-    if (error) {
-        console.error('Error fetching job:', error);
-    }
+  try {
+    await cleanupExpiredStorageVideos();
+    const { job, lostRace } = await claimNextJob();
 
     if (job) {
       isProcessing = true;
-      console.log(`Picking up job: ${job.id}`);
-      
-      // Mark as processing
-      await supabase.from('recordings').update({ status: 'processing' }).eq('id', job.id);
-      
-      // Process
+      console.log(`[${workerId}] Claimed job: ${job.id}`);
+
       await processRecording(job.id, job.video_url);
-      
+
       isProcessing = false;
-      // Check immediately for next job
-      processQueue(); 
+      setImmediate(processQueue);
+    } else if (lostRace) {
+      setImmediate(processQueue);
     } else {
-        // No jobs, wait 5 seconds
-        setTimeout(processQueue, 5000);
+      setTimeout(processQueue, 5000);
     }
   } catch (err) {
     console.error('Worker loop error:', err);
@@ -1178,4 +1303,10 @@ function shutdown(signal) {
 }
 
 // Exported for tests; the server only listens when this file is run directly.
-module.exports = { app, setSupabaseClient: (client) => { supabase = client; } };
+module.exports = {
+  app,
+  setSupabaseClient: (client) => { supabase = client; },
+  claimNextJob,
+  recoverExpiredLeases,
+  normalizeStorageObjectPath,
+};

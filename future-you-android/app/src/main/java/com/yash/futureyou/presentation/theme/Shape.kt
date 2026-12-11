@@ -1,8 +1,8 @@
 package com.yash.futureyou.presentation.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.shape.RoundedCornerShape
 
 // =============================================================================
 // FUTURE YOU SHAPE SYSTEM

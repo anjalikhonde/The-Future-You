@@ -1,9 +1,7 @@
 package com.yash.futureyou.domain.model
 
-import kotlinx.serialization.Serializable
 import java.util.*
 
-@Serializable
 data class Recording(
     val id: String = UUID.randomUUID().toString(),
     val prompt: String,

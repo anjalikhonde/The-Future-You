@@ -1,39 +1,38 @@
 package com.yash.futureyou.presentation.theme
 
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ProvidedValue
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 // =============================================================================
 // FUTURE YOU THEME ENTRY POINT
@@ -57,20 +56,8 @@ fun FutureYouTheme(
 }
 
 // =============================================================================
-// EXTENSION PROPERTIES FOR EASY ACCESS
+// EXTENSION PROPERTIES FOR DESIGN SYSTEM TOKENS
 // =============================================================================
-
-val MaterialTheme.colorScheme: androidx.compose.material3.ColorScheme
-    @Composable
-    get() = LocalColorScheme.current
-
-val MaterialTheme.typography: Typography
-    @Composable
-    get() = LocalTypography.current
-
-val MaterialTheme.shapes: Shapes
-    @Composable
-    get() = LocalShapes.current
 
 val MaterialTheme.semanticColors: SemanticColors
     @Composable
@@ -117,7 +104,7 @@ fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    colors: ButtonColors = ButtonDefaults.primaryButtonColors(
+    colors: ButtonColors = ButtonDefaults.buttonColors(
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -125,7 +112,15 @@ fun PrimaryButton(
     ),
     content: @Composable RowScope.() -> Unit
 ) {
-    Button(onClick = onClick, modifier = modifier.fillMaxWidth().height(48.dp), enabled = enabled, colors = colors, shape = MaterialTheme.shapes.small) {
+    Button(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        enabled = enabled,
+        colors = colors,
+        shape = MaterialTheme.shapes.small
+    ) {
         ProvideTextStyle(MaterialTheme.typography.labelLarge) { content() }
     }
 }
@@ -137,16 +132,21 @@ fun OutlinedButton(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
-    OutlinedButton(
-        onClick = onClick, modifier = modifier.fillMaxWidth().height(48.dp), enabled = enabled,
+    androidx.compose.material3.OutlinedButton(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        enabled = enabled,
         colors = ButtonDefaults.outlinedButtonColors(
-            borderColor = MaterialTheme.colorScheme.outline,
             contentColor = MaterialTheme.colorScheme.primary,
-            disabledBorderColor = MaterialTheme.colorScheme.outlineVariant,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         ProvideTextStyle(MaterialTheme.typography.labelLarge) { content() }
     }
@@ -160,7 +160,11 @@ fun GhostButton(
     content: @Composable RowScope.() -> Unit
 ) {
     TextButton(
-        onClick = onClick, modifier = modifier.height(48.dp).padding(horizontal = 16.dp), enabled = enabled,
+        onClick = onClick,
+        modifier = modifier
+            .height(48.dp)
+            .padding(horizontal = 16.dp),
+        enabled = enabled,
         colors = ButtonDefaults.textButtonColors(
             contentColor = MaterialTheme.colorScheme.primary,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -179,7 +183,11 @@ fun DestructiveButton(
     content: @Composable RowScope.() -> Unit
 ) {
     Button(
-        onClick = onClick, modifier = modifier.fillMaxWidth().height(48.dp), enabled = enabled,
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        enabled = enabled,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.semanticColors.Destructive,
             contentColor = MaterialTheme.semanticColors.OnDestructive,
@@ -198,20 +206,33 @@ fun StandardCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline,
-                shape = MaterialTheme.shapes.medium
-            ),
-        onClick = onClick,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) { content() }
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .clip(MaterialTheme.shapes.medium)
+        .border(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outline,
+            shape = MaterialTheme.shapes.medium
+        )
+
+    if (onClick != null) {
+        Surface(
+            modifier = cardModifier,
+            onClick = onClick,
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) { content() }
+    } else {
+        Surface(
+            modifier = cardModifier,
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) { content() }
+    }
 }
 
 @Composable
@@ -220,13 +241,28 @@ fun ElevatedCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.large),
-        onClick = onClick,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = Elevation.card,
-        shadowElevation = Elevation.card
-    ) { content() }
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .clip(MaterialTheme.shapes.large)
+
+    if (onClick != null) {
+        Surface(
+            modifier = cardModifier,
+            onClick = onClick,
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = Elevation.card,
+            shadowElevation = Elevation.card
+        ) { content() }
+    } else {
+        Surface(
+            modifier = cardModifier,
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = Elevation.card,
+            shadowElevation = Elevation.card
+        ) { content() }
+    }
 }
 
 @Composable
@@ -238,24 +274,26 @@ fun StandardTextField(
     error: String? = null,
     placeholder: String? = null,
     singleLine: Boolean = true,
-    keyboardOptions: androidx.compose.ui.text.input.KeyboardOptions = androidx.compose.ui.text.input.KeyboardOptions.Default,
-    keyboardActions: androidx.compose.ui.text.input.KeyboardActions = androidx.compose.ui.text.input.KeyboardActions.Default,
-    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     trailingIcon: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
-    var text by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(value) }
-    androidx.compose.runtime.LaunchedEffect(value) { text = value }
+    var text by remember { mutableStateOf(value) }
+    LaunchedEffect(value) { text = value }
 
     val isError = error != null
-    val colors = TextFieldDefaults.textFieldColors(
-        containerColor = MaterialTheme.colorScheme.surface,
+    val colors = TextFieldDefaults.colors(
         focusedContainerColor = MaterialTheme.colorScheme.surface,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        textColor = MaterialTheme.colorScheme.onSurface,
-        placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
         focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
         errorContainerColor = MaterialTheme.colorScheme.errorContainer,
         errorTextColor = MaterialTheme.colorScheme.error,
         cursorColor = MaterialTheme.colorScheme.primary,
@@ -265,7 +303,7 @@ fun StandardTextField(
         errorIndicatorColor = MaterialTheme.colorScheme.error,
     )
 
-    androidx.compose.material3.TextField(
+    TextField(
         value = text,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
@@ -280,7 +318,7 @@ fun StandardTextField(
         trailingIcon = trailingIcon,
         leadingIcon = leadingIcon,
         isError = isError,
-        interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource()
+        interactionSource = remember { MutableInteractionSource() }
     )
 }
 
@@ -293,7 +331,7 @@ fun StandardChip(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null
 ) {
-    androidx.compose.material3.FilterChip(
+    FilterChip(
         selected = selected,
         onClick = onClick,
         modifier = modifier,
@@ -301,12 +339,17 @@ fun StandardChip(
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         shape = MaterialTheme.shapes.small,
-        colors = androidx.compose.material3.ChipDefaults.filterChipColors(
+        colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-            borderColor = MaterialTheme.colorScheme.outline
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            labelColor = MaterialTheme.colorScheme.onSurface
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline,
+            selectedBorderColor = MaterialTheme.colorScheme.primary
         )
     )
 }
@@ -318,12 +361,12 @@ fun StandardSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    androidx.compose.material3.Switch(
+    Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = modifier,
         enabled = enabled,
-        colors = androidx.compose.material3.SwitchDefaults.colors(
+        colors = SwitchDefaults.colors(
             checkedThumbColor = MaterialTheme.colorScheme.primary,
             checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
             uncheckedThumbColor = MaterialTheme.colorScheme.outline,
@@ -332,8 +375,6 @@ fun StandardSwitch(
             disabledCheckedTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
             disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
             disabledUncheckedTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
-        ),
-        thumbShape = MaterialTheme.customShapes.Circle,
-        trackShape = MaterialTheme.shapes.small
+        )
     )
 }

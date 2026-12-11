@@ -1,16 +1,27 @@
 package com.yash.futureyou.presentation.onboarding
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.ProgressIndicator
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -18,30 +29,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yash.futureyou.presentation.theme.FutureYouTheme
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.yash.futureyou.presentation.theme.GhostButton
 import com.yash.futureyou.presentation.theme.PrimaryButton
 import com.yash.futureyou.presentation.theme.Spacing
 import com.yash.futureyou.presentation.theme.StandardCard
-import com.yash.futureyou.presentation.theme.MaterialTheme
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.weight
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import com.yash.futureyou.presentation.viewmodel.OnboardingViewModel
 
 @Composable
-fun OnboardingScreen(onComplete: () -> Unit) {
-    var currentStep by remember { mutableStateOf(0) }
-    val steps = OnboardingStep.values()
+fun OnboardingScreen(
+    onComplete: () -> Unit,
+    viewModel: OnboardingViewModel = hiltViewModel()
+) {
+    var currentStep by remember { mutableIntStateOf(0) }
+    val steps = OnboardingStep.entries
+    val canAdvance = viewModel.isStepValid(currentStep)
 
     Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        modifier = Modifier.fillMaxSize()
     ) {
-        // Progress bar at top
-        ProgressIndicator(
-            progress = (currentStep + 1f) / steps.size,
+        LinearProgressIndicator(
+            progress = { (currentStep + 1f) / steps.size },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Spacing.screenPadding)
@@ -50,22 +58,28 @@ fun OnboardingScreen(onComplete: () -> Unit) {
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
         )
 
-        // Step content
-        when (steps[currentStep]) {
-            OnboardingStep.WELCOME -> WelcomeStep(onNext = { currentStep++ })
-            OnboardingStep.ROLE_GOAL -> RoleGoalStep(onNext = { currentStep++ }, onBack = { currentStep-- })
-            OnboardingStep.TOPICS -> TopicsStep(onNext = { currentStep++ }, onBack = { currentStep-- })
-            OnboardingStep.STYLE -> StyleStep(onNext = { currentStep++ }, onBack = { currentStep-- })
-            OnboardingStep.LANGUAGES -> LanguagesStep(onNext = { currentStep++ }, onBack = { currentStep-- })
-            OnboardingStep.COMPLETION -> CompletionStep(onComplete = onComplete, onBack = { currentStep-- })
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            when (steps[currentStep]) {
+                OnboardingStep.WELCOME -> WelcomeStep()
+                OnboardingStep.ROLE_GOAL -> RoleGoalStep(viewModel)
+                OnboardingStep.TOPICS -> TopicsStep(viewModel)
+                OnboardingStep.STYLE -> StyleStep(viewModel)
+                OnboardingStep.LANGUAGES -> LanguagesStep(viewModel)
+                OnboardingStep.COMPLETION -> CompletionStep()
+            }
         }
 
-        // Navigation buttons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(Spacing.screenPadding),
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             if (currentStep > 0) {
                 GhostButton(onClick = { currentStep-- }) {
@@ -74,11 +88,18 @@ fun OnboardingScreen(onComplete: () -> Unit) {
             }
 
             if (currentStep < steps.lastIndex) {
-                PrimaryButton(onClick = { currentStep++ }) {
+                PrimaryButton(
+                    onClick = { currentStep++ },
+                    enabled = canAdvance,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text("Continue", style = MaterialTheme.typography.labelLarge)
                 }
             } else {
-                PrimaryButton(onClick = onComplete) {
+                PrimaryButton(
+                    onClick = onComplete,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text("Get Started", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -91,28 +112,31 @@ enum class OnboardingStep {
 }
 
 @Composable
-fun WelcomeStep(onNext: () -> Unit) {
+fun WelcomeStep() {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(Spacing.screenPadding),
+            .fillMaxWidth()
+            .padding(Spacing.screenPadding)
+            .padding(top = Spacing.xxl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Placeholder for future coach illustration
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier.size(120.dp)
+        Box(
+            modifier = Modifier
+                .size(120.dp)
                 .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(60.dp))
         ) {
             Text(
                 text = "🎤",
-                fontSize = 60.sp,
+                fontSize = 52.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .wrapContentSize(Alignment.Center)
             )
         }
 
-        androidx.compose.foundation.layout.Spacer(Modifier.height(Spacing.xl))
+        Spacer(Modifier.height(Spacing.xl))
 
         Text(
             text = "Welcome to The Future You",
@@ -120,7 +144,7 @@ fun WelcomeStep(onNext: () -> Unit) {
             textAlign = TextAlign.Center
         )
 
-        androidx.compose.foundation.layout.Spacer(Modifier.height(Spacing.md))
+        Spacer(Modifier.height(Spacing.md))
 
         Text(
             text = "Practice, improve, repeat. We'll craft short prompts you can actually speak. Takes 60–90s.",
@@ -132,173 +156,184 @@ fun WelcomeStep(onNext: () -> Unit) {
 }
 
 @Composable
-fun RoleGoalStep(onNext: () -> Unit, onBack: () -> Unit) {
+fun RoleGoalStep(viewModel: OnboardingViewModel) {
+    val roles = listOf(
+        "Student (school/college)",
+        "Job seeker",
+        "Competitive exam aspirant",
+        "Public speaker / Presenter",
+        "Content creator (YouTuber/vlogger)",
+        "Professional (manager/sales)",
+        "Personal development / journaler",
+        "Other"
+    )
+    val goals = listOf(
+        "Build confidence",
+        "Improve clarity/pronunciation",
+        "Ace interviews",
+        "Prepare presentations",
+        "Improve storytelling",
+        "Daily journaling",
+        "Reduce nervousness",
+        "Other"
+    )
+
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .padding(Spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         Text("What describes you best?", style = MaterialTheme.typography.headlineMedium)
         SingleSelectCardGroup(
-            options = listOf(
-                "Student (school/college)",
-                "Job seeker",
-                "Competitive exam aspirant",
-                "Public speaker / Presenter",
-                "Content creator (YouTuber/vlogger)",
-                "Professional (manager/sales)",
-                "Personal development / journaler",
-                "Other"
-            ),
-            selectedIndex = -1, // TODO: state
-            onSelect = { }
+            options = roles,
+            selectedIndex = roles.indexOf(viewModel.role),
+            onSelect = { idx -> viewModel.role = roles[idx] }
         )
 
-        androidx.compose.foundation.layout.Spacer(Modifier.height(Spacing.md))
+        Spacer(Modifier.height(Spacing.sm))
 
         Text("What's your primary goal?", style = MaterialTheme.typography.headlineMedium)
         SingleSelectCardGroup(
-            options = listOf(
-                "Build confidence",
-                "Improve clarity/pronunciation",
-                "Ace interviews",
-                "Prepare presentations",
-                "Improve storytelling",
-                "Daily journaling",
-                "Reduce nervousness",
-                "Other"
-            ),
-            selectedIndex = -1,
-            onSelect = { }
+            options = goals,
+            selectedIndex = goals.indexOf(viewModel.primaryGoal),
+            onSelect = { idx -> viewModel.primaryGoal = goals[idx] }
         )
     }
 }
 
 @Composable
-fun TopicsStep(onNext: () -> Unit, onBack: () -> Unit) {
+fun TopicsStep(viewModel: OnboardingViewModel) {
+    val topics = listOf(
+        "Daily life / personal story",
+        "Course / class topic",
+        "Technical / project explanation",
+        "Mock interview (HR)",
+        "Mock technical interview",
+        "Current affairs / opinion",
+        "Elevator pitch / career summary",
+        "Motivational / storytelling",
+        "Product demo / sales pitch",
+        "Random impromptu",
+        "Custom topic"
+    )
+
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .padding(Spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         Text("Pick 2–4 topics you'd like to practice", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            text = "${viewModel.selectedTopics.size} of 4 selected",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         MultiSelectCardGroup(
-            options = listOf(
-                "Daily life / personal story",
-                "Course / class topic",
-                "Technical / project explanation",
-                "Mock interview (HR)",
-                "Mock technical interview",
-                "Current affairs / opinion",
-                "Elevator pitch / career summary",
-                "Motivational / storytelling",
-                "Product demo / sales pitch",
-                "Random impromptu",
-                "Custom topic"
-            ),
-            selectedIndices = emptySet(),
-            onSelect = { }
+            options = topics,
+            selectedIndices = topics.indices.filter { topics[it] in viewModel.selectedTopics }.toSet(),
+            onSelect = { idx -> viewModel.toggleTopic(topics[idx]) }
         )
     }
 }
 
 @Composable
-fun StyleStep(onNext: () -> Unit, onBack: () -> Unit) {
+fun StyleStep(viewModel: OnboardingViewModel) {
+    val styles = listOf(
+        "Casual chat",
+        "Clear & formal",
+        "Warm & friendly",
+        "Assertive & concise",
+        "Storytelling / emotive"
+    )
+    val comfortLevels = listOf(
+        "Very comfortable",
+        "Somewhat comfortable",
+        "Shy / anxious"
+    )
+    val lengths = listOf(1, 2, 3, 5)
+    val lengthLabels = listOf("1 minute", "2 minutes", "3 minutes", "5+ minutes")
+
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .padding(Spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         Text("How do you want to sound?", style = MaterialTheme.typography.headlineMedium)
         SingleSelectCardGroup(
-            options = listOf(
-                "Casual chat",
-                "Clear & formal",
-                "Warm & friendly",
-                "Assertive & concise",
-                "Storytelling / emotive"
-            ),
-            selectedIndex = -1,
-            onSelect = { }
+            options = styles,
+            selectedIndex = styles.indexOf(viewModel.speakingStyle),
+            onSelect = { idx -> viewModel.speakingStyle = styles[idx] }
         )
 
-        androidx.compose.foundation.layout.Spacer(Modifier.height(Spacing.md))
+        Spacer(Modifier.height(Spacing.sm))
 
-        Text("How comfortable are you on camera?", style = MaterialTheme.typography.headlineMedium)
+        Text("How comfortable are you speaking?", style = MaterialTheme.typography.headlineMedium)
         SingleSelectCardGroup(
-            options = listOf(
-                "Very comfortable",
-                "Somewhat comfortable",
-                "Shy / anxious"
-            ),
-            selectedIndex = -1,
-            onSelect = { }
+            options = comfortLevels,
+            selectedIndex = comfortLevels.indexOf(viewModel.comfortLevel),
+            onSelect = { idx -> viewModel.comfortLevel = comfortLevels[idx] }
         )
 
-        androidx.compose.foundation.layout.Spacer(Modifier.height(Spacing.md))
+        Spacer(Modifier.height(Spacing.sm))
 
         Text("Typical recording length", style = MaterialTheme.typography.headlineMedium)
         SingleSelectCardGroup(
-            options = listOf(
-                "1 minute",
-                "2 minutes",
-                "3 minutes",
-                "5+ minutes"
-            ),
-            selectedIndex = -1,
-            onSelect = { }
+            options = lengthLabels,
+            selectedIndex = lengths.indexOf(viewModel.preferredLength),
+            onSelect = { idx -> viewModel.preferredLength = lengths[idx] }
         )
     }
 }
 
 @Composable
-fun LanguagesStep(onNext: () -> Unit, onBack: () -> Unit) {
+fun LanguagesStep(viewModel: OnboardingViewModel) {
+    val langs = listOf("English", "Hindi", "Marathi", "Other")
+
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .padding(Spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         Text("Languages you speak", style = MaterialTheme.typography.headlineMedium)
         MultiSelectCardGroup(
-            options = listOf(
-                "English",
-                "Hindi",
-                "Marathi",
-                "Other"
-            ),
-            selectedIndices = emptySet(),
-            onSelect = { }
+            options = langs,
+            selectedIndices = langs.indices.filter { langs[it] in viewModel.languages }.toSet(),
+            onSelect = { idx -> viewModel.toggleLanguage(langs[idx]) }
         )
     }
 }
 
 @Composable
-fun CompletionStep(onComplete: () -> Unit, onBack: () -> Unit) {
+fun CompletionStep() {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(Spacing.screenPadding),
+            .fillMaxWidth()
+            .padding(Spacing.screenPadding)
+            .padding(top = Spacing.xxl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier.size(120.dp)
+        Box(
+            modifier = Modifier
+                .size(120.dp)
                 .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(60.dp))
         ) {
             Text(
                 text = "✓",
-                fontSize = 60.sp,
+                fontSize = 56.sp,
                 color = MaterialTheme.colorScheme.onPrimary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .wrapContentSize(Alignment.Center)
             )
         }
 
-        androidx.compose.foundation.layout.Spacer(Modifier.height(Spacing.xl))
+        Spacer(Modifier.height(Spacing.xl))
 
         Text(
             text = "You're all set!",
@@ -306,7 +341,7 @@ fun CompletionStep(onComplete: () -> Unit, onBack: () -> Unit) {
             textAlign = TextAlign.Center
         )
 
-        androidx.compose.foundation.layout.Spacer(Modifier.height(Spacing.md))
+        Spacer(Modifier.height(Spacing.md))
 
         Text(
             text = "Your personalized prompts are ready. Let's do your first recording.",
@@ -317,7 +352,6 @@ fun CompletionStep(onComplete: () -> Unit, onBack: () -> Unit) {
     }
 }
 
-// Reusable card components for selection
 @Composable
 fun SingleSelectCardGroup(
     options: List<String>,
@@ -327,27 +361,38 @@ fun SingleSelectCardGroup(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         options.forEachIndexed { index, option ->
             StandardCard(
-                modifier = Modifier.fillMaxWidth().padding(Spacing.screenPadding),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onSelect(index) }
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(Spacing.md),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Spacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = option, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    // Radio indicator
-                    androidx.compose.foundation.layout.Box(
-                        modifier = Modifier.size(24.dp)
+                    Text(
+                        text = option,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
                             .border(
                                 width = 2.dp,
-                                color = if (index == selectedIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                color = if (index == selectedIndex) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
                                 shape = RoundedCornerShape(12.dp)
                             )
                     ) {
                         if (index == selectedIndex) {
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier.size(12.dp)
-                                    .background(MaterialTheme.colorScheme.primary)
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
                                     .align(Alignment.Center)
                             )
                         }
@@ -368,11 +413,13 @@ fun MultiSelectCardGroup(
         options.forEachIndexed { index, option ->
             val isSelected = index in selectedIndices
             StandardCard(
-                modifier = Modifier.fillMaxWidth().padding(Spacing.screenPadding),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onSelect(index) }
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(Spacing.md),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Spacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -381,9 +428,9 @@ fun MultiSelectCardGroup(
                         modifier = Modifier.weight(1f),
                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
-                    // Checkbox indicator
-                    androidx.compose.foundation.layout.Box(
-                        modifier = Modifier.size(24.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
                             .border(
                                 width = 2.dp,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,

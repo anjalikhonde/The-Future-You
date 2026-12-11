@@ -2,32 +2,17 @@ package com.yash.futureyou.presentation.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.sp
 
 // =============================================================================
-// FUTURE YOU TYPOGRAPHY SYSTEM
-// Based on DESIGN.md: Inter only (400/500/600/700), tabular nums for data
+// FUTURE YOU TYGRAPHY SYSTEM
+// Based on DESIGN.md: Clean sans-serif + tabular nums for data
 // =============================================================================
 
-// Font Family - Inter only (loaded from res/font/)
-val InterFontFamily = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold),
-)
-
-// Font Family with tabular numerals for scores/durations
-val InterTabularFontFamily = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal, fontFeatureSettings = "tnum"),
-    Font(R.font.inter_medium, FontWeight.Medium, fontFeatureSettings = "tnum"),
-    Font(R.font.inter_semibold, FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-    Font(R.font.inter_bold, FontWeight.Bold, fontFeatureSettings = "tnum"),
-)
+val InterFontFamily = FontFamily.SansSerif
+val InterTabularFontFamily = FontFamily.SansSerif
 
 val FutureYouTypography = Typography(
     // --- Display (Large headlines) ---
@@ -36,24 +21,21 @@ val FutureYouTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 36.sp,
         lineHeight = 44.sp,
-        letterSpacing = (-0.5).sp,
-        localeList = LocaleList.Current
+        letterSpacing = (-0.5).sp
     ),
     displayMedium = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 36.sp,
-        letterSpacing = 0.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.sp
     ),
     displaySmall = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
-        letterSpacing = 0.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.sp
     ),
 
     // --- Headline (Page/Section titles) ---
@@ -62,24 +44,21 @@ val FutureYouTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 30.sp,
         lineHeight = 38.sp,
-        letterSpacing = (-0.25).sp,
-        localeList = LocaleList.Current
+        letterSpacing = (-0.25).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = 0.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.sp
     ),
     headlineSmall = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.sp
     ),
 
     // --- Title (Card titles, list items) ---
@@ -88,24 +67,21 @@ val FutureYouTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.sp
     ),
     titleMedium = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.15.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.15.sp
     ),
     titleSmall = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.1.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.1.sp
     ),
 
     // --- Body (Main content) ---
@@ -114,24 +90,21 @@ val FutureYouTypography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.5.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.5.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.25.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.25.sp
     ),
     bodySmall = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.4.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.4.sp
     ),
 
     // --- Label (Buttons, chips, tabs) ---
@@ -140,24 +113,21 @@ val FutureYouTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.1.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.1.sp
     ),
     labelMedium = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.5.sp
     ),
     labelSmall = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
-        localeList = LocaleList.Current
+        letterSpacing = 0.5.sp
     ),
 
     // --- Custom: Tabular Numbers (for scores, durations, timestamps) ---
@@ -174,7 +144,8 @@ object DataTextStyles {
         fontWeight = FontWeight.Bold,
         fontSize = 48.sp,
         lineHeight = 56.sp,
-        letterSpacing = (-0.5).sp
+        letterSpacing = (-0.5).sp,
+        fontFeatureSettings = "tnum"
     )
 
     // Medium metrics (e.g., "2:34" duration)
@@ -183,7 +154,8 @@ object DataTextStyles {
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
-        letterSpacing = 0.sp
+        letterSpacing = 0.sp,
+        fontFeatureSettings = "tnum"
     )
 
     // Small metrics / labels (e.g., "12:34 PM" timestamps)
@@ -192,7 +164,8 @@ object DataTextStyles {
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.25.sp
+        letterSpacing = 0.25.sp,
+        fontFeatureSettings = "tnum"
     )
 
     // Caption metrics (e.g., "3.2s avg pause")
@@ -201,6 +174,7 @@ object DataTextStyles {
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.4.sp,
+        fontFeatureSettings = "tnum"
     )
 }

@@ -2,13 +2,10 @@ package com.yash.futureyou.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
-import androidx.room.TypeConverters
-import com.yash.futureyou.data.local.converter.DateConverter
-import kotlinx.serialization.Serializable
-import java.util.*
+import java.util.Date
+import java.util.UUID
 
 @Entity(tableName = "recordings")
-@Serializable
 data class Recording(
     @PrimaryKey
     val id: String = UUID.randomUUID().toString(),
@@ -27,12 +24,4 @@ data class Recording(
     val feedback: String = "",
     val createdAt: Date = Date(),
     val updatedAt: Date = Date()
-) {
-    @TypeConverters(DateConverter::class)
-    var createdAt: Date = createdAt
-        @Suppress("UNUSED_PARAMETER") set(value) { field = value }
-
-    @TypeConverters(DateConverter::class)
-    var updatedAt: Date = updatedAt
-        @Suppress("UNUSED_PARAMETER") set(value) { field = value }
-}
+)

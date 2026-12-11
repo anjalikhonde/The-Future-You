@@ -1,20 +1,23 @@
 package com.yash.futureyou.data.local.converter
 
 import androidx.room.TypeConverter
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 
 class ListConverter {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val gson = Gson()
+    private val listType = object : TypeToken<List<String>>() {}.type
 
     @TypeConverter
     fun fromString(value: String?): List<String> {
-        return value?.let { json.decodeFromString<List<String>>(it) } ?: emptyList()
+        if (value.isNullOrBlank()) return emptyList()
+        return runCatching { gson.fromJson<List<String>>(value, listType) }
+            .getOrNull()
+            ?: emptyList()
     }
 
     @TypeConverter
     fun toString(list: List<String>): String {
-        return json.encodeToString(list)
+        return gson.toJson(list)
     }
 }

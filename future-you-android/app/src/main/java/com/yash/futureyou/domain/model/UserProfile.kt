@@ -1,9 +1,7 @@
 package com.yash.futureyou.domain.model
 
-import kotlinx.serialization.Serializable
 import java.util.*
 
-@Serializable
 data class UserProfile(
     val id: String = "current_user",
     val email: String = "",

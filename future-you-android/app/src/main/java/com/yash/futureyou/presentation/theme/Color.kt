@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 // =============================================================================
 
 // --- Light Theme (Primary - only supported theme per DESIGN.md) ---
-private val LightColors = lightColorScheme(
+internal val LightColors = lightColorScheme(
     // Primary - Deep Green (DESIGN.md: 167 76% 28% = #2E7D32 approx)
     primary = Color(0xFF2E7D32),
     onPrimary = Color.White,
@@ -71,7 +71,7 @@ private val LightColors = lightColorScheme(
 )
 
 // --- Dark Theme (Tokens kept in sync per DESIGN.md, but not exposed to users) ---
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Color(0xFFB7E8BA),
     onPrimary = Color(0xFF0A3D0E),
     primaryContainer = Color(0xFF2E7D32),

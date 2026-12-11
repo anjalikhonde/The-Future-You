@@ -4,7 +4,6 @@ plugins {
     id("com.google.dagger.hilt.android")
     id("kotlin-parcelize")
     id("kotlin-kapt")
-    id("com.google.gms.google-services")
 }
 
 android {
@@ -22,7 +21,7 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        manifestPlaceholders["REVENUECAT_API_KEY"] = "dummy_revenuecat_key"
+        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:3001/\"")
     }
 
     signingConfigs {
@@ -68,7 +67,7 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
-        freeCompilerArgs += listOf("-Xopt-in=kotlin.RequiresOptIn")
+        freeCompilerArgs += listOf("-opt-in=kotlin.RequiresOptIn")
     }
 
     composeOptions {
@@ -88,65 +87,63 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
         viewBinding = true
     }
 }
 
 dependencies {
-    // Core AndroidX
-    val activity_version = "1.9.0"
-    val compose_bom = platform("androidx.compose:compose-bom:2024.06.00")
-    val lifecycle_version = "2.7.0"
-    val navigation_version = "2.7.7"
-    val room_version = "2.6.1"
-    val hilt_version = "2.50"
-    val datastore_version = "1.1.1"
-    val work_version = "2.9.0"
-    val media3_version = "1.4.0"
+    val activityVersion = "1.9.0"
+    val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
+    val lifecycleVersion = "2.7.0"
+    val navigationVersion = "2.7.7"
+    val roomVersion = "2.6.1"
+    val hiltVersion = "2.50"
+    val datastoreVersion = "1.1.1"
+    val workVersion = "2.9.0"
+    val media3Version = "1.4.0"
 
-    implementation(compose_bom)
-    implementation("androidx.activity:activity-compose:$activity_version")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:$lifecycle_version")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:$lifecycle_version")
-    implementation("androidx.navigation:navigation-compose:$navigation_version")
-    implementation("androidx.room:room-runtime:$room_version")
-    implementation("androidx.room:room-ktx:$room_version")
-    kapt("androidx.room:room-compiler:$room_version")
-    implementation("androidx.datastore:datastore-preferences:$datastore_version")
-    implementation("androidx.work:work-runtime-ktx:$work_version")
-    implementation("androidx.media3:media3-exoplayer:$media3_version")
-    implementation("androidx.media3:media3-session:$media3_version")
-    implementation("androidx.media3:media3-ui:$media3_version")
+    implementation(composeBom)
+    implementation("androidx.activity:activity-compose:$activityVersion")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:$lifecycleVersion")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:$lifecycleVersion")
+    implementation("androidx.navigation:navigation-compose:$navigationVersion")
+    implementation("androidx.room:room-runtime:$roomVersion")
+    implementation("androidx.room:room-ktx:$roomVersion")
+    kapt("androidx.room:room-compiler:$roomVersion")
+    implementation("androidx.datastore:datastore-preferences:$datastoreVersion")
+    implementation("androidx.work:work-runtime-ktx:$workVersion")
+    implementation("androidx.media3:media3-exoplayer:$media3Version")
+    implementation("androidx.media3:media3-session:$media3Version")
+    implementation("androidx.media3:media3-ui:$media3Version")
 
-    // Material3
+    // Material 3 & Icons
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material3:material3-window-size-class")
+    implementation("androidx.compose.material:material-icons-extended")
 
     // Hilt
-    implementation("com.google.dagger:hilt-android:$hilt_version")
-    kapt("com.google.dagger:hilt-compiler:$hilt_version")
+    implementation("com.google.dagger:hilt-android:$hiltVersion")
+    kapt("com.google.dagger:hilt-compiler:$hiltVersion")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
 
-    // Firebase
-    implementation(platform("com.google.firebase:firebase-bom:32.8.0"))
-    implementation("com.google.firebase:firebase-auth-ktx")
-    implementation("com.google.firebase:firebase-analytics-ktx")
-    implementation("com.google.firebase:firebase-crashlytics-ktx")
-
-    // RevenueCat
-    implementation("com.revenuecat.purchases:purchases-hybrid-common:7.+")
+    // Networking (Backend / Supabase hybrid integration)
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     // Coil for images
     implementation("io.coil-kt:coil-compose:2.5.0")
-
-    // Serialization
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
     // Testing
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+    testImplementation("androidx.arch.core:core-testing:2.2.0")
+    androidTestImplementation(composeBom)
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

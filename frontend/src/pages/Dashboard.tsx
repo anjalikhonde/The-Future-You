@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,16 +8,15 @@ import {
   TrendingUp, 
   Activity, 
   Award,
-  ArrowUpRight,
-  ArrowDownRight,
   Target,
   Zap,
   Clock,
   CheckCircle2,
+  Check,
+  Lock,
   Loader2,
   Flame,
-  Trophy,
-  Sparkles
+  Trophy
 } from "lucide-react";
 import Layout from "@/components/Layout";
 import { useAuth } from "@/contexts/AuthContext";
@@ -33,14 +32,6 @@ import {
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import AnalysisResults, { AnalysisData, AnalysisMetrics, AdvancedMetrics } from "@/components/AnalysisResults";
 
-// ponytail: stable ref outside render so 10s quote tick doesn't recreate data
-const QUOTES = [
-  { text: "Practice makes progress, not perfection.", author: "Anonymous" },
-  { text: "Your voice matters. Keep practicing!", author: "Future You Team" },
-  { text: "Every recording is a step toward mastery.", author: "Anonymous" },
-  { text: "Confidence is built one session at a time.", author: "Future You Team" }
-];
-
 const Dashboard = () => {
   const { user } = useAuth();
   const { data: profile } = useProfile();
@@ -55,11 +46,11 @@ const Dashboard = () => {
 
   // ponytail: memo derived objects so cards/charts skip rerender unless own data changes
   const analysisData: AnalysisData | null = useMemo(() => latestFeedback ? {
-    overall_score: latestFeedback.overall_score,
-    metrics: latestFeedback.key_insights as unknown as AnalysisMetrics,
-    advanced_metrics: latestFeedback.advanced_metrics as unknown as AdvancedMetrics,
-    transcript_summary: (latestFeedback.key_insights as any)?.transcript || "No transcript available."
-  } : null, [latestFeedback]);
+      overall_score: latestFeedback.overall_score,
+      metrics: latestFeedback.key_insights as AnalysisMetrics,
+      advanced_metrics: latestFeedback.advanced_metrics as AdvancedMetrics,
+      transcript_summary: (latestFeedback.key_insights as { transcript?: string })?.transcript || "No transcript available."
+    } : null, [latestFeedback]);
 
   const [currentQuote, setCurrentQuote] = useState(QUOTES[0]);
 
@@ -72,45 +63,40 @@ const Dashboard = () => {
 
   const statsCards = useMemo(() => [
     {
-      title: "Total Recordings",
+      title: "Total recordings",
       value: stats?.totalRecordings?.toString() || "0",
-      change: `+${stats?.thisWeekRecordings || 0} this week`,
-      trend: "up" as const,
+      change: `${stats?.thisWeekRecordings || 0} this week`,
       icon: Activity,
       color: "text-primary"
     },
     {
-      title: "Average Score",
+      title: "Average score",
       value: stats?.averageScore?.toString() || "0",
-      change: "Overall performance",
-      trend: "up" as const,
+      change: "Across all reflections",
       icon: TrendingUp,
       color: "text-accent"
     },
     {
-      title: "Time Invested",
+      title: "Time invested",
       value: `${stats?.totalHours || 0}h`,
       change: "Total practice time",
-      trend: "up" as const,
       icon: Clock,
       color: "text-success"
     },
     {
-      title: "This Week",
+      title: "This week",
       value: stats?.thisWeekRecordings?.toString() || "0",
       change: "New recordings",
-      trend: "up" as const,
       icon: Award,
       color: "text-warning"
     }
   ], [stats?.totalRecordings, stats?.averageScore, stats?.totalHours, stats?.thisWeekRecordings]);
 
   const progressData = useMemo(() => [
-    { name: "Communication Skills", value: stats?.averageScore || 0, target: 100 },
-    { name: "Weekly Practice", value: Math.min(((stats?.thisWeekRecordings || 0) / 5) * 100, 100), target: 100 },
-    { name: "Consistency", value: Math.min(((stats?.totalRecordings || 0) / 30) * 100, 100), target: 100 },
-    { name: "Total Progress", value: Math.min((stats?.totalHours || 0), 100), target: 100 }
-  ], [stats?.averageScore, stats?.thisWeekRecordings, stats?.totalRecordings, stats?.totalHours]);
+    { name: "Average score", value: stats?.averageScore || 0 },
+    { name: "Weekly practice", value: Math.min(((stats?.thisWeekRecordings || 0) / 5) * 100, 100) },
+    { name: "Reflection count", value: Math.min(((stats?.totalRecordings || 0) / 30) * 100, 100) }
+  ], [stats?.averageScore, stats?.thisWeekRecordings, stats?.totalRecordings]);
 
   const recentActivity = useMemo(() => (recordings || []).slice(0, 4).map(recording => {
     const isPending = recording.status === 'processing';
@@ -140,7 +126,7 @@ const Dashboard = () => {
     <Layout>
       <div className="container mx-auto px-4 py-8 max-w-7xl">
         {/* Welcome Section */}
-        <div className="mb-8 animate-fade-in">
+        <div className="mb-8">
           <h1 className="text-4xl font-bold mb-2">
             Welcome back{profile?.full_name ? `, ${profile.full_name.split(' ')[0]}` : (user?.email ? `, ${user.email.split('@')[0]}` : '')}
           </h1>
@@ -150,72 +136,73 @@ const Dashboard = () => {
         </div>
 
         {/* 10-Level Gamification Journey Hub */}
-        <div className="mb-8 animate-fade-in">
-          <Card className="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 text-white border border-emerald-500/30 overflow-hidden relative shadow-lg">
-            <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none" />
-            <CardContent className="p-6 relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              <div className="space-y-3 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">
-                    <span>{playerLevel.currentRank.emoji}</span> Level {playerLevel.level}: {playerLevel.currentRank.title}
+        <div className="mb-8">
+          <Card className="border-border">
+            <CardContent className="flex flex-col justify-between gap-6 p-6 lg:flex-row lg:items-center">
+              <div className="flex-1 space-y-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1 text-primary">
+                    <span aria-hidden="true">{playerLevel.currentRank.emoji}</span> Level {playerLevel.level}: {playerLevel.currentRank.title}
                   </span>
-                  <span className="inline-flex items-center gap-1 bg-orange-500/20 text-orange-300 border border-orange-400/30 px-2.5 py-1 rounded-full text-xs font-bold">
-                    <Flame className="h-3.5 w-3.5 text-orange-400" /> {streak} Day Streak
+                  <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2.5 py-1 text-foreground">
+                    <Flame className="h-3.5 w-3.5 text-warning" aria-hidden="true" /> {streak} day streak
                   </span>
-                  <span className="inline-flex items-center gap-1 bg-amber-500/20 text-amber-300 border border-amber-400/30 px-2.5 py-1 rounded-full text-xs font-bold">
-                    <Zap className="h-3.5 w-3.5 text-amber-400" /> {xp} XP
+                  <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2.5 py-1 text-foreground">
+                    <Zap className="h-3.5 w-3.5 text-warning" aria-hidden="true" /> {xp} XP
                   </span>
-                  <span className="inline-flex items-center gap-1 bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 px-2.5 py-1 rounded-full text-xs font-bold">
-                    <Trophy className="h-3.5 w-3.5 text-indigo-400" /> {badges.length} Badges
+                  <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2.5 py-1 text-foreground">
+                    <Trophy className="h-3.5 w-3.5 text-warning" aria-hidden="true" /> {badges.length} badges
                   </span>
                 </div>
 
                 <div>
-                  <h2 className="text-xl md:text-2xl font-extrabold text-white">
-                    Current Challenge: Level {currentPlayLevel.level} — {currentPlayLevel.title}
+                  <h2 className="text-xl font-semibold md:text-2xl">
+                    Current challenge: Level {currentPlayLevel.level}, {currentPlayLevel.title}
                   </h2>
-                  <p className="text-emerald-100/80 text-sm mt-1 max-w-2xl">
-                    {currentPlayLevel.tagline} · Target: {currentPlayLevel.durationTargetSec}s · Clear at {currentPlayLevel.unlockAfterScore}+ score
+                  <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+                    {currentPlayLevel.tagline} · Target {currentPlayLevel.durationTargetSec}s · Clear at {currentPlayLevel.unlockAfterScore}+
                   </p>
                 </div>
 
                 <div className="max-w-md space-y-1.5 pt-1">
-                  <div className="flex justify-between text-xs text-emerald-200">
-                    <span>Progress to Level {playerLevel.nextRank ? playerLevel.nextRank.level : 10}</span>
-                    <span className="font-bold">{playerLevel.progressPercent}%</span>
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Progress to level {playerLevel.nextRank ? playerLevel.nextRank.level : 10}</span>
+                    <span className="font-semibold tabular-nums text-foreground">{playerLevel.progressPercent}%</span>
                   </div>
-                  <Progress value={playerLevel.progressPercent} className="h-2 bg-black/40" />
+                  <Progress value={playerLevel.progressPercent} className="h-2" />
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-3 min-w-[240px]">
-                <Button asChild className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold shadow-md shadow-emerald-500/30 flex-1">
+              <div className="flex min-w-[240px] flex-col gap-3 sm:flex-row">
+                <Button asChild className="flex-1 font-medium">
                   <Link to={`/record?level=${currentPlayLevel.id}`}>
-                    Play Level {currentPlayLevel.level}
+                    Play level {currentPlayLevel.level}
                   </Link>
                 </Button>
-                <Button asChild variant="outline" className="border-white/20 bg-white/10 hover:bg-white/20 text-white font-semibold">
-                  <Link to="/play">
-                    View 10 Levels
-                  </Link>
+                <Button asChild variant="outline" className="font-medium">
+                  <Link to="/play">View all levels</Link>
                 </Button>
               </div>
             </CardContent>
           </Card>
         </div>
 
-        {/* Motivational Quote */}
-        <Card className="mb-8 bg-gradient-to-r from-primary/5 via-accent/5 to-primary/5 border-primary/20 animate-fade-in">
-          <CardContent className="p-6">
-            <div className="flex items-start gap-4">
-              <Sparkles className="h-6 w-6 text-primary mt-1 flex-shrink-0" />
-              <div className="flex-1">
-                <p className="text-lg font-medium mb-2 text-foreground">"{currentQuote.text}"</p>
-                <p className="text-sm text-muted-foreground">— {currentQuote.author}</p>
+        {/* First run: one clear action instead of an empty dashboard */}
+        {!statsLoading && (stats?.totalRecordings || 0) === 0 && (
+          <Card className="mb-8 border-dashed">
+            <CardContent className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-lg font-semibold">Nothing measured yet</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Your first reflection gives you a baseline. It takes one short recording.
+                </p>
               </div>
-            </div>
-          </CardContent>
-        </Card>
+              <Button asChild>
+                <Link to="/record">Record your first reflection</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Latest Analysis Results (If Available) */}
         {analysisData && (
@@ -262,8 +249,7 @@ const Dashboard = () => {
               return (
                 <Card 
                   key={stat.title} 
-                  className="hover-lift animate-scale-in border-border/50"
-                  style={{ animationDelay: `${index * 0.1}s` }}
+                  className="border-border hover-lift"
                 >
                   <CardHeader className="flex flex-row items-center justify-between pb-2">
                     <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -272,17 +258,8 @@ const Dashboard = () => {
                     <Icon className={`h-5 w-5 ${stat.color}`} />
                   </CardHeader>
                   <CardContent>
-                    <div className="text-3xl font-bold mb-1">{stat.value}</div>
-                    <div className="flex items-center text-sm">
-                      {stat.trend === "up" ? (
-                        <ArrowUpRight className="h-4 w-4 text-success mr-1" />
-                      ) : (
-                        <ArrowDownRight className="h-4 w-4 text-destructive mr-1" />
-                      )}
-                      <span className={stat.trend === "up" ? "text-success" : "text-destructive"}>
-                        {stat.change}
-                      </span>
-                    </div>
+                    <div className="text-3xl font-bold mb-1 tabular-nums">{stat.value}</div>
+                    <p className="text-sm text-muted-foreground">{stat.change}</p>
                   </CardContent>
                 </Card>
               );
@@ -293,10 +270,10 @@ const Dashboard = () => {
         {/* Streak & Journey */}
         <div className="grid gap-6 lg:grid-cols-2 mb-8">
           {/* Streak Counter */}
-          <Card className="animate-slide-up border-border/50">
+          <Card className="border-border/50">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Flame className="h-5 w-5 text-orange-500" />
+                <Flame className="h-5 w-5 text-warning" />
                 Your Streak
               </CardTitle>
               <CardDescription>Keep the momentum going!</CardDescription>
@@ -308,28 +285,28 @@ const Dashboard = () => {
                   <div className="flex items-center gap-2 mt-1">
                     <span className="text-4xl font-bold">{streak}</span>
                     <span className="text-muted-foreground">days</span>
-                    {streak > 0 && <Flame className="h-6 w-6 text-orange-500 animate-pulse" />}
+                    {streak > 0 && <Flame className="h-6 w-6 text-warning" />}
                   </div>
                 </div>
                 <div className="text-right">
                   <p className="text-sm text-muted-foreground">Longest</p>
                   <div className="flex items-center gap-2 mt-1 justify-end">
-                    <Trophy className="h-5 w-5 text-yellow-500" />
+                    <Trophy className="h-5 w-5 text-warning" />
                     <span className="text-2xl font-bold text-muted-foreground">{longestStreak}</span>
                   </div>
                 </div>
               </div>
               <Progress value={longestStreak > 0 ? (streak / longestStreak) * 100 : 0} className="h-2" />
               <p className="text-xs font-medium text-muted-foreground">
-                {streakMultiplier > 1
-                  ? `🔥 Streak bonus active: +${Math.round((streakMultiplier - 1) * 100)}% XP on everything you earn.`
-                  : 'Reach a 3-day streak for +10% XP, and 7 days for +20% XP.'}
-              </p>
+                              {streakMultiplier > 1
+                                ? `Streak bonus active: +${Math.round((streakMultiplier - 1) * 100)}% XP on everything you earn.`
+                                : 'Reach a 3-day streak for +10% XP, and 7 days for +20% XP.'}
+                            </p>
             </CardContent>
           </Card>
 
           {/* Journey Map */}
-          <Card className="animate-slide-up border-border/50" style={{ animationDelay: '0.1s' }}>
+          <Card className="border-border/50">
             <CardHeader>
               <CardTitle>Your Journey</CardTitle>
               <CardDescription>Progress through skill levels</CardDescription>
@@ -344,15 +321,21 @@ const Dashboard = () => {
                   return (
                     <div key={level.id} className="flex flex-col items-center relative flex-1 min-w-[90px]">
                       <div 
-                        className={`w-12 h-12 rounded-full flex items-center justify-center text-2xl transition-all duration-300 ${
+                        className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
                           isDone 
-                            ? 'bg-emerald-500/10 border-2 border-emerald-500 scale-110' 
+                            ? 'bg-emerald-500/10 border-emerald-500' 
                             : isLocked 
-                              ? 'bg-muted border-2 border-border opacity-40'
-                              : 'bg-primary/10 border-2 border-primary scale-110'
+                              ? 'bg-muted border-border opacity-40'
+                              : 'bg-primary/10 border-primary'
                         }`}
                       >
-                        {isDone ? '✓' : isLocked ? '🔒' : level.emoji}
+                        {isDone ? (
+                                                  <Check className="h-5 w-5 text-emerald-600" />
+                                                ) : isLocked ? (
+                                                  <Lock className="h-5 w-5 text-muted-foreground" />
+                                                ) : (
+                                                  <Target className="h-5 w-5 text-primary" aria-hidden="true" />
+                                                )}
                       </div>
                       <p className={`text-xs mt-2 font-medium ${isDone || isCurrent ? 'text-foreground' : 'text-muted-foreground'}`}>
                         L{level.level}
@@ -374,12 +357,12 @@ const Dashboard = () => {
         </div>
 
         {/* Trophy Case Preview */}
-        <Card className="mb-8 animate-slide-up border-border/50" style={{ animationDelay: '0.2s' }}>
+        <Card className="mb-8 border-border/50">
           <CardHeader>
             <div className="flex items-center justify-between">
               <div>
                 <CardTitle className="flex items-center gap-2">
-                  <Trophy className="h-5 w-5 text-yellow-500" />
+                  <Trophy className="h-5 w-5 text-warning" />
                   Trophy Case
                 </CardTitle>
                 <CardDescription>Collect badges across quests, streaks, and mastery</CardDescription>
@@ -394,7 +377,7 @@ const Dashboard = () => {
               <p className="text-sm text-muted-foreground">
                 <span className="font-bold text-foreground">{badges.length}</span> / {allBadges.length} badges unlocked
               </p>
-              <Badge variant="outline" className="border-amber-400/60 text-amber-600">
+              <Badge variant="outline" className="border-primary/50 text-primary">
                 Level {playerLevel.level} · {playerLevel.currentRank.title}
               </Badge>
             </div>
@@ -404,16 +387,15 @@ const Dashboard = () => {
                 return (
                   <div
                     key={badge.id}
-                    className={`relative flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all ${
-                      earned
-                        ? 'bg-amber-500/5 border-amber-400/40'
-                        : 'bg-muted/30 border-border/60 opacity-40'
+                    className={`relative flex flex-col items-center justify-center rounded-xl border p-2 text-center ${earned
+                      ? 'bg-primary/5 border-primary/30'
+                      : 'bg-muted/30 border-border/60 opacity-40'
                     }`}
                     title={earned ? badge.title : 'Locked'}
                   >
                     <span className="text-xl">{badge.emoji}</span>
                     <p className="mt-1 text-[9px] font-semibold leading-tight line-clamp-1">{badge.title}</p>
-                    {earned && <CheckCircle2 className="mt-1 h-3 w-3 text-emerald-600" />}
+                    {earned && <CheckCircle2 className="mt-1 h-3 w-3 text-primary" />}
                   </div>
                 );
               })}
@@ -426,7 +408,7 @@ const Dashboard = () => {
           {performanceLoading ? (
             <ChartSkeleton />
           ) : (
-            <Card className="animate-slide-up border-border/50" style={{ animationDelay: '0.3s' }}>
+            <Card className="border-border/50">
               <CardHeader>
                 <CardTitle>Performance Trend</CardTitle>
                 <CardDescription>Your progress over the last 6 months</CardDescription>
@@ -476,7 +458,7 @@ const Dashboard = () => {
           {weeklyLoading ? (
             <ChartSkeleton />
           ) : (
-          <Card className="animate-slide-up border-border/50" style={{ animationDelay: '0.4s' }}>
+          <Card className="border-border/50">
             <CardHeader>
               <CardTitle>Weekly Activity</CardTitle>
               <CardDescription>Your daily engagement this week</CardDescription>
@@ -518,10 +500,10 @@ const Dashboard = () => {
 
         <div className="grid gap-6 lg:grid-cols-3 mb-8">
           {/* Progress Tracking */}
-          <Card className="lg:col-span-2 animate-slide-up border-border/50" style={{ animationDelay: '0.5s' }}>
+          <Card className="lg:col-span-2 border-border/50">
             <CardHeader>
               <CardTitle>Progress Tracking</CardTitle>
-              <CardDescription>Your current goals and achievements</CardDescription>
+              <CardDescription>Measured against a 5-per-week and 30-total practice target</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
               {progressData.map((item, index) => (
@@ -537,7 +519,7 @@ const Dashboard = () => {
           </Card>
 
           {/* Recent Activity */}
-          <Card className="animate-slide-up border-border/50" style={{ animationDelay: '0.6s' }}>
+          <Card className="border-border/50">
             <CardHeader>
               <CardTitle>Recent Activity</CardTitle>
               <CardDescription>Your latest achievements</CardDescription>

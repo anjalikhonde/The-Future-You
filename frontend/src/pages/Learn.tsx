@@ -38,17 +38,14 @@ const lessonIcons: IconMap = {
   'structuring-your-thoughts': BookOpen, // structure lesson icon
 };
 
-// Tile colour classes per lesson id, so colours never depend on list order.
-const lessonTiles: Record<string, string> = {
-  'cutting-filler-words': 'bg-rose-100 text-rose-600', // warm rose tile
-  'finding-your-pace': 'bg-sky-100 text-sky-600', // cool sky tile
-  'posture-and-body-language': 'bg-violet-100 text-violet-600', // violet tile
-  'voice-energy-and-volume': 'bg-amber-100 text-amber-600', // amber tile
-  'tone-and-expression': 'bg-fuchsia-100 text-fuchsia-600', // fuchsia tile
-  'structuring-your-thoughts': 'bg-emerald-100 text-emerald-600', // emerald tile
+// Tile colour classes per lesson id - one brand tint, so colours never depend on list order.
+// Tile state determines the tint: available = primary, done = secondary, locked = muted.
+const tileClassFor = (id: string, state: 'available' | 'done' | 'locked') => {
+  const base = 'text-secondary-foreground';
+  if (state === 'done') return 'bg-secondary text-secondary-foreground';
+  if (state === 'locked') return 'bg-muted text-muted-foreground';
+  return 'bg-primary text-primary-foreground';
 };
-// Tile colour for a lesson id, with a neutral default.
-const tileClassFor = (id: string) => lessonTiles[id] ?? 'bg-muted text-muted-foreground';
 // Icon component for a lesson id, with a neutral default.
 const iconFor = (id: string) => lessonIcons[id] ?? BookOpen;
 
@@ -83,20 +80,15 @@ const Learn = () => { // the page: a function that returns UI
   }, []); // empty list: run once on mount
 
   return ( // what to draw
-    <AppLayout>
-      {/* single content column, centred and capped in width */}
-      <div className="mx-auto max-w-6xl">
-        {/* small pill above the heading */}
-        <span className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-          {/* pill text */}
-          Your learning path
-        </span>
-        {/* big page heading */}
-        <h1 className="mt-4 text-4xl font-bold tracking-tight">Learn</h1>
-        {/* one-line explanation under the heading */}
-        <p className="mt-2 text-muted-foreground">
-          Short lessons that make you clearer and more confident on camera.
-        </p>
+      <AppLayout>
+        {/* single content column, centred and capped in width */}
+        <div className="mx-auto max-w-6xl">
+          {/* big page heading */}
+          <h1 className="mt-4 text-4xl font-bold tracking-tight">Learn</h1>
+          {/* one-line explanation under the heading */}
+          <p className="mt-2 text-muted-foreground">
+            Short lessons that make you clearer and more confident on camera.
+          </p>
 
         {/* progress card with the percent bar */}
         <Card className="mt-8 p-6">
@@ -118,7 +110,7 @@ const Learn = () => { // the page: a function that returns UI
           <div className="mt-4 h-3 w-full overflow-hidden rounded-full bg-muted">
             {/* green bar fills to the percent */}
             <div
-              className="h-full bg-green-500 transition-all"
+              className="h-full bg-primary transition-all"
               style={{ width: `${percent}%` }}
             />
           </div>
@@ -148,19 +140,19 @@ const Learn = () => { // the page: a function that returns UI
             const tag = isDone ? 'Complete' : lesson.available ? 'Available' : 'Coming soon';
             // tag colours per state
             const tagClass = isDone
-              ? 'bg-green-100 text-green-700 hover:bg-green-100' // done
+              ? 'bg-primary text-primary-foreground hover:bg-primary/90' // done
               : lesson.available
-                ? 'bg-sky-100 text-sky-700 hover:bg-sky-100' // open
-                : 'bg-muted text-muted-foreground hover:bg-muted'; // locked
+                ? 'bg-secondary text-secondary-foreground hover:bg-secondary/90' // open
+                : 'bg-muted text-muted-foreground'; // locked
             return (
               <Card
                 key={lesson.id}
-                className="flex flex-col p-5 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg"
+                className="flex flex-col p-5 border border-border rounded-lg hover:border-primary/50 transition-colors duration-150"
               >
                 {/* top row: icon tile and status tag */}
                 <div className="flex items-start justify-between">
                   {/* coloured icon tile */}
-                  <span className={cn('flex h-11 w-11 items-center justify-center rounded-xl', tileClassFor(lesson.id))}>
+                  <span className={cn('flex h-11 w-11 items-center justify-center rounded-lg', tileClassFor(lesson.id, isDone ? 'done' : lesson.available ? 'available' : 'locked'))}>
                     {/* the lesson icon */}
                     <Icon className="h-5 w-5" />
                   </span>
@@ -176,7 +168,7 @@ const Learn = () => { // the page: a function that returns UI
                   {/* stars only when completed */}
                   <span
                     aria-label={`${stars} of 3 stars`}
-                    className={isDone ? 'text-amber-500' : 'text-muted-foreground/40'}
+                    className={isDone ? 'text-warning' : 'text-muted-foreground/40'}
                   >
                     {[1, 2, 3].map((n) => (
                       <span key={n}>{isDone && n <= stars ? '★' : '☆'}</span>
@@ -195,7 +187,7 @@ const Learn = () => { // the page: a function that returns UI
                   ) : lesson.available ? (
                     <Button
                       asChild
-                      className="w-full bg-green-600 text-white hover:bg-green-700"
+                      className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
                     >
                       {/* green start button for an open lesson */}
                       <Link to={`/learn/${lesson.id}`}>Start lesson</Link>

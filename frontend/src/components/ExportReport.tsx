@@ -1,8 +1,28 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 
+interface Recording {
+  id: string;
+  title?: string;
+  created_at: string;
+  duration_seconds?: number;
+}
+
+interface AnalysisData {
+  overall_score: number;
+  metrics: {
+    clarity?: { score: number; filler_word_count?: number; feedback?: string };
+    pacing?: { score: number; feedback?: string };
+    posture?: { score: number };
+    sentiment?: { score: number };
+    structure_score?: number;
+  };
+  advanced_metrics?: Record<string, unknown>;
+  transcript_summary?: string;
+}
+
 export interface ExportReportProps {
-  analysis: any;
+  analysis: AnalysisData;
   takeaways: string[];
   transcript: { time: number; text: string }[];
   recordingTitle: string;
@@ -173,9 +193,9 @@ export default function ExportReport(props: ExportReportProps) {
   const emotionConf: Conf = words < 15 || sentimentData.length < 2 ? 'Insufficient' : sentimentData.length < 4 || words < 40 ? 'Low' : 'Medium';
   const postureConf: Conf = analysis?.metrics?.posture == null ? 'Insufficient' : 'High';
   const coverage = [
-    { label: 'Video', state: analysis?.metrics?.posture != null ? '✓ Available' : '— Missing', ok: analysis?.metrics?.posture != null },
-    { label: 'Voice', state: analysis?.metrics?.clarity != null && words >= 15 ? '✓ Available' : 'Limited', ok: analysis?.metrics?.clarity != null && words >= 15 },
-    { label: 'Posture', state: analysis?.metrics?.posture != null ? '✓ Available' : '— Missing', ok: analysis?.metrics?.posture != null },
+    { label: 'Video', state: analysis?.metrics?.posture != null ? 'Available' : 'Missing', ok: analysis?.metrics?.posture != null },
+    { label: 'Voice', state: analysis?.metrics?.clarity != null && words >= 15 ? 'Available' : 'Limited', ok: analysis?.metrics?.clarity != null && words >= 15 },
+    { label: 'Posture', state: analysis?.metrics?.posture != null ? 'Available' : 'Missing', ok: analysis?.metrics?.posture != null },
     { label: 'Speech', state: words >= 40 ? '✓ Full' : words >= 15 ? 'Partial' : 'Limited', ok: words >= 40 },
     { label: 'Emotion', state: sentimentData.length >= 4 && words >= 40 ? 'Partial' : 'Limited', ok: false },
     { label: 'Eye contact', state: analysis?.metrics?.posture != null ? 'Partial' : 'Limited', ok: false },
@@ -239,11 +259,11 @@ export default function ExportReport(props: ExportReportProps) {
               <div style={{ fontSize: 26, fontWeight: 800, marginTop: 6 }}>{verdict}</div>
               <div style={{ fontSize: 13.5, color: '#475569', marginTop: 8, lineHeight: 1.5 }}>
                 {overallConf === 'Limited'
-                  ? `We analysed a ${durSec}-second recording. Some advanced insights require longer reflections — scores below reflect limited evidence, not low ability.`
+                  ? `We analysed a ${durSec}-second recording. Some advanced insights require longer reflections - scores below reflect limited evidence, not low ability.`
                   : 'A combined score based on clarity, pacing, posture and thought structure.'}
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                <span style={{ background: '#EAF8F2', color: '#078C5C', borderRadius: 999, padding: '5px 12px', fontSize: 11.5, fontWeight: 800 }}>⏱ {durSec ? fmt(durSec) : '—'} analysed</span>
+                <span style={{ background: '#EAF8F2', color: '#078C5C', borderRadius: 999, padding: '5px 12px', fontSize: 11.5, fontWeight: 800 }}>{durSec ? fmt(durSec) : '-'} analysed</span>
                 <span style={{ ...confStyle(overallConf), borderRadius: 999, padding: '5px 12px', fontSize: 11.5, fontWeight: 800 }}>Analysis confidence: {overallConf}</span>
               </div>
             </div>
@@ -271,7 +291,7 @@ export default function ExportReport(props: ExportReportProps) {
             </div>
             {overallConf === 'Limited' && (
               <div style={{ marginTop: 12, borderRadius: 12, padding: '10px 14px', background: '#FFFBEB', border: '1px solid #FDE68A', fontSize: 12.5, color: '#92400E' }}>
-                Limited analysis available — this insight requires longer recordings or more speech.
+                Limited analysis available - this insight requires longer recordings or more speech.
               </div>
             )}
           </div>
@@ -292,7 +312,7 @@ export default function ExportReport(props: ExportReportProps) {
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 15, fontWeight: 800 }}>Confidence Score · {score}/100</div>
               <div style={{ fontSize: 13, color: '#475569', marginTop: 6, lineHeight: 1.5 }}>
-                {score >= 70 ? 'Clear, steady delivery. Your strengths outweigh the gaps — the coaching plan sharpens the rest.' : 'A working baseline. Small pacing and posture fixes compound quickly from here.'}
+                {score >= 70 ? 'Clear, steady delivery. Your strengths outweigh the gaps - the coaching plan sharpens the rest.' : 'A working baseline. Small pacing and posture fixes compound quickly from here.'}
               </div>
               <div style={{ marginTop: 10 }}><ConfBadge level={overallConf === 'Limited' ? 'Low' : overallConf as string} /></div>
             </div>
@@ -331,7 +351,7 @@ export default function ExportReport(props: ExportReportProps) {
         <div data-pdf-page style={{ ...pdfPage, pageBreakAfter: 'always' }}>
           <div style={kicker}>COMMUNICATION BREAKDOWN</div>
           <div style={{ ...pageTitle, marginTop: 4 }}>Transcript &amp; Delivery</div>
-          <div style={{ fontSize: 13, color: '#64748B', marginTop: 6 }}>What you said, and how it landed — with evidence.</div>
+          <div style={{ fontSize: 13, color: '#64748B', marginTop: 6 }}>What you said, and how it landed - with evidence.</div>
           <div style={{ display: 'flex', gap: 16, marginTop: 18 }}>
             <div style={{ ...pdfCard, flex: 1.1 }}>
               <div style={h2}>Transcript</div>
@@ -357,7 +377,7 @@ export default function ExportReport(props: ExportReportProps) {
               <div style={{ ...pdfCard, marginTop: 16, background: 'linear-gradient(110deg,#FFFFFF,#F4FCF8)' }}>
                 <div style={h2}>Evidence from your recording</div>
                 {actionItems.slice(0, 3).map((a) => (
-                  <div key={a.id} style={{ fontSize: 12.5, color: '#334155', marginTop: 6 }}>• <b>{fmt(a.timestamp)}</b> — {a.text}</div>
+                  <div key={a.id} style={{ fontSize: 12.5, color: '#334155', marginTop: 6 }}>• <b>{fmt(a.timestamp)}</b> - {a.text}</div>
                 ))}
                 <div style={{ marginTop: 10 }}><ToneChart data={sentimentData} /></div>
                 <div style={{ marginTop: 8 }}><span style={{ background: '#EAF8F2', color: '#078C5C', borderRadius: 999, padding: '5px 14px', fontSize: 12, fontWeight: 800 }}>{dominant}</span> <ConfBadge level={emotionConf} /></div>
@@ -405,7 +425,7 @@ export default function ExportReport(props: ExportReportProps) {
               <div style={{ marginTop: 10 }}>
                 {clarityConf === 'Insufficient'
                   ? <Insufficient body="We detected too little spoken content to confidently evaluate articulation and filler-word patterns." />
-                  : <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>{fillerCount <= 3 ? 'Clean articulation with minimal fillers — keep letting key moments breathe.' : `${fillerCount} filler words detected. Replacing them with short pauses will sharpen delivery.`}</div>}
+                  : <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>{fillerCount <= 3 ? 'Clean articulation with minimal fillers - keep letting key moments breathe.' : `${fillerCount} filler words detected. Replacing them with short pauses will sharpen delivery.`}</div>}
               </div>
             </div>
             <div style={{ ...pdfCard, flex: 1 }}>
@@ -416,7 +436,7 @@ export default function ExportReport(props: ExportReportProps) {
               <div style={{ marginTop: 10 }}>
                 {pacingConf === 'Insufficient'
                   ? <Insufficient body="Recording duration was too short to detect a reliable speaking rhythm." need="Record at least 30 seconds to unlock pacing analysis." />
-                  : <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>{pacing < 60 ? 'You rush lists and transitions. Slowing 10% on key points will land them harder.' : 'Steady, natural pace — easy to follow.'}</div>}
+                  : <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>{pacing < 60 ? 'You rush lists and transitions. Slowing 10% on key points will land them harder.' : 'Steady, natural pace - easy to follow.'}</div>}
               </div>
             </div>
           </div>
@@ -428,7 +448,7 @@ export default function ExportReport(props: ExportReportProps) {
         <div data-pdf-page style={{ ...pdfPage, pageBreakAfter: 'always' }}>
           <div style={kicker}>COACHING PLAN</div>
           <div style={{ ...pageTitle, marginTop: 4 }}>Your Next 3 Moves</div>
-          <div style={{ fontSize: 13, color: '#64748B', marginTop: 6 }}>Prioritised by impact — each tied to a moment in your recording.</div>
+          <div style={{ fontSize: 13, color: '#64748B', marginTop: 6 }}>Prioritised by impact - each tied to a moment in your recording.</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 18 }}>
             {actionItems.slice(0, 3).map((a, i) => {
               const meta = planMeta[i] ?? planMeta[2];
@@ -458,7 +478,7 @@ export default function ExportReport(props: ExportReportProps) {
         <div data-pdf-page style={{ ...pdfPage }}>
           <div style={kicker}>PROGRESS &amp; TRACKING</div>
           <div style={{ ...pageTitle, marginTop: 4 }}>Progress Summary</div>
-          <div style={{ fontSize: 13, color: '#64748B', marginTop: 6 }}>A snapshot worth keeping — and a reason to record again.</div>
+          <div style={{ fontSize: 13, color: '#64748B', marginTop: 6 }}>A snapshot worth keeping - and a reason to record again.</div>
           <div style={{ ...pdfCard, marginTop: 18 }}>
             <div style={h2}>Current Snapshot</div>
             <div style={{ display: 'flex', gap: 14 }}>
@@ -487,7 +507,7 @@ export default function ExportReport(props: ExportReportProps) {
           </div>
           <div style={{ ...pdfCard, marginTop: 16, background: 'linear-gradient(110deg,#FFFFFF,#F4FCF8)' }}>
             <div style={h2}>Growth Forecast</div>
-            <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.5 }}>Based on your current data, future projections aren&apos;t available yet — trends unlock as you record more sessions.</div>
+            <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.5 }}>Based on your current data, future projections aren't available yet - trends unlock as you record more sessions.</div>
             <div style={{ marginTop: 12 }}>
               {[{ n: '3 recordings', u: 'Speaking trends' }, { n: '5 recordings', u: 'Confidence tracking' }, { n: '10 recordings', u: 'Personalised coaching' }, { n: '20 recordings', u: 'Long-term improvement' }].map((r) => (
                 <div key={r.n} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, padding: '7px 0', borderBottom: '1px solid #F1F5F9' }}>

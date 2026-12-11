@@ -670,8 +670,8 @@ export const VideoRecorder = ({
                 <p className="text-sm text-muted-foreground mt-3 font-medium">
                   {targetDuration ? (
                     recordingTime < targetDuration
-                      ? `🎯 Keep going — ${targetDuration - recordingTime}s left to hit the target.`
-                      : '✅ Target reached! Stop when you feel ready — your analysis is waiting.'
+                      ? `Keep going - ${targetDuration - recordingTime}s left to hit the target.`
+                      : 'Target reached! Stop when you feel ready - your analysis is waiting.'
                   ) : recordingTime < 300
                     ? '💡 Tip: Record at least 5 minutes for better feedback'
                     : '✨ Great! You\'re doing well'}

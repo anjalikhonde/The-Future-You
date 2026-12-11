@@ -68,7 +68,7 @@ export function LevelCompleteModal({ open, result, onClose, onPlayAgain, onNextL
                   ? isFinalLevel
                     ? 'You cleared the final boss. The future you is here. 🏆'
                     : 'You cleared the level. The path moves forward.'
-                  : `You need ${result.level.unlockAfterScore}+ to clear this level. Keep practicing — every rep counts.`}
+                  : `You need ${result.level.unlockAfterScore}+ to clear this level. Keep practicing - every rep counts.`}
               </DialogDescription>
             </DialogHeader>
 
@@ -111,7 +111,7 @@ export function LevelCompleteModal({ open, result, onClose, onPlayAgain, onNextL
                   )}
                   <div className="flex items-center justify-center gap-2 text-sm font-semibold text-foreground/80">
                     <Zap className="h-4 w-4 text-amber-500" />
-                    {result.xpEarned > 0 ? `+${result.xpEarned} XP earned` : 'No new XP — beat your best score for more'}
+                    {result.xpEarned > 0 ? `+${result.xpEarned} XP earned` : 'No new XP - beat your best score for more'}
                   </div>
                 </div>
               )}

@@ -223,13 +223,13 @@ export const useStats = () => {
 
       // Get recordings with feedback for average score
       const { data: recordingsWithFeedback } = await supabase
-        .from('recordings')
-        .select('id, feedback(overall_score)')
-        .eq('user_id', user.id);
+              .from('recordings')
+              .select('id, feedback(overall_score)')
+              .eq('user_id', user.id);
 
-      // Calculate average score
-      const scores: number[] = [];
-      (recordingsWithFeedback || []).forEach((rec: any) => {
+            // Calculate average score
+            const scores: number[] = [];
+            (recordingsWithFeedback || []).forEach((rec: Recording & { feedback: Array<{ overall_score: number }> | null }) => {
         if (Array.isArray(rec.feedback) && rec.feedback.length > 0 && rec.feedback[0].overall_score) {
           scores.push(rec.feedback[0].overall_score);
         }

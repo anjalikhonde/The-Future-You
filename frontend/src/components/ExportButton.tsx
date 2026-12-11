@@ -5,7 +5,31 @@ import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import ExportReport from './ExportReport';
 
-interface Props { analysisData: any; transcript: { time: number; text: string }[]; recording: any; }
+interface Recording {
+  id: string;
+  title?: string;
+  created_at: string;
+  duration_seconds?: number;
+}
+
+interface AnalysisData {
+  overall_score: number;
+  metrics: {
+    clarity?: { score: number; filler_word_count?: number; feedback?: string };
+    pacing?: { score: number; feedback?: string };
+    posture?: { score: number };
+    sentiment?: { score: number };
+    structure_score?: number;
+  };
+  advanced_metrics?: Record<string, unknown>;
+  transcript_summary?: string;
+}
+
+interface Props {
+  analysisData: AnalysisData;
+  transcript: { time: number; text: string }[];
+  recording: Recording;
+}
 const EXPORT_STEPS = ['Analyzing performance', 'Rendering charts', 'Optimizing image', 'Finalizing download'];
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

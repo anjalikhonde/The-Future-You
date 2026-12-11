@@ -35,7 +35,22 @@ const emotionConfig: Record<string, { color: string; bgColor: string; icon: Reac
   anger: { color: 'text-red-600', bgColor: 'bg-red-50 border-red-200', icon: <AlertCircle className="w-3 h-3" /> },
 };
 
-const CustomTooltip = ({ active, payload, label }: any) => {
+interface TooltipPayload {
+  payload: {
+    time: string;
+    score: number;
+    label: string;
+    phrase?: string;
+  };
+}
+
+interface TooltipProps {
+  active?: boolean;
+  payload?: TooltipPayload[];
+  label?: string;
+}
+
+const CustomTooltip = ({ active, payload, label }: TooltipProps) => {
   if (active && payload && payload.length) {
     const data = payload[0].payload;
     return (

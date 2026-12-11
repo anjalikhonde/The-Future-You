@@ -73,3 +73,4 @@ android/gradle-*.zip
 future-you-android/gradle-*.zip
 future-you-android/gradle-8.5/
 com.javiersantos.mlmanager/
+supabase-organized/supabase/functions/.env

@@ -34,7 +34,7 @@ export default function Settings() {
 
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
-  const updateSetting = (key: string, value: any) => {
+  const updateSetting = (key: string, value: string | boolean) => {
     setSettings(prev => ({ ...prev, [key]: value }));
     setHasUnsavedChanges(true);
   };

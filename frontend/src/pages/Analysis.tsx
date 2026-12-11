@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useRecording } from '@/hooks/useRecordings';
+import { extractStoragePath, useRecording } from '@/hooks/useRecordings';
 import { supabase } from '@/integrations/supabase/client';
 import Layout from '@/components/Layout';
 import ExportButton from '@/components/ExportButton';
@@ -28,8 +28,45 @@ const Analysis = () => {
   const handledKeyRef = useRef<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [signedVideoUrl, setSignedVideoUrl] = useState<string | null>(null);
+  const [videoUrlError, setVideoUrlError] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    const rawUrl = recording?.video_url;
+    if (!rawUrl || recording?.source_deleted_at) {
+      setSignedVideoUrl(null);
+      setVideoUrlError(null);
+      return;
+    }
+
+    const storagePath = extractStoragePath(rawUrl);
+    if (!storagePath) {
+      setSignedVideoUrl(rawUrl.startsWith('http') ? rawUrl : null);
+      setVideoUrlError(null);
+      return;
+    }
+
+    supabase.storage
+      .from('recordings')
+      .createSignedUrl(storagePath, 3600)
+      .then(({ data, error: signErr }) => {
+        if (!active) return;
+        if (signErr || !data?.signedUrl) {
+          setSignedVideoUrl(null);
+          setVideoUrlError(signErr?.message || 'Unable to authorize video playback');
+        } else {
+          setSignedVideoUrl(data.signedUrl);
+          setVideoUrlError(null);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [recording?.video_url, recording?.source_deleted_at]);
 
   // Determine back navigation context
   const referrer = document.referrer;
@@ -48,13 +85,29 @@ const Analysis = () => {
 
   // Transform feedback data to AnalysisData format
   // ponytail: memo so video timeupdate (every frame) doesn't rebuild objects/regex
-  const analysisData: AnalysisData | null = useMemo(() => recording?.feedback ? {
-      overall_score: recording.feedback.overall_score,
-      metrics: recording.feedback.key_insights as AnalysisMetrics,
-      transcript_summary: (recording.feedback.key_insights as { transcript?: string })?.transcript || "No transcript available.",
+  const analysisData: AnalysisData | null = useMemo(() => {
+    const fb = recording?.feedback;
+    if (!fb) return null;
+    const rawInsights = (fb.key_insights ?? {}) as AnalysisMetrics & {
+      transcript?: string;
+      word_timestamps?: { word: string; start: number; end: number }[];
+    };
+    const mergedMetrics: AnalysisMetrics = {
+      ...rawInsights,
+      structure_score: fb.structure_score ?? rawInsights.structure_score ?? rawInsights.sentiment?.structure_score ?? undefined,
+    };
+
+    return {
+      overall_score: fb.overall_score ?? 0,
+      metrics: mergedMetrics,
+      advanced_metrics: (fb.advanced_metrics ?? undefined) as AnalysisData['advanced_metrics'],
+      strengths: fb.strengths ?? undefined,
+      improvements: fb.improvements ?? undefined,
+      transcript_summary: rawInsights.transcript || "No transcript available.",
       video_id: recording.id,
-      created_at: recording.created_at
-    } : null, [recording]);
+      created_at: recording.created_at || undefined,
+    };
+  }, [recording]);
 
   // Play Mode level context (attached when recording started from a play level)
   const levelId = useMemo(() => {
@@ -87,18 +140,34 @@ const Analysis = () => {
     }
   }, [analysisData, levelId, recording?.id, recordLevelResult, awardReflectionXp, toast]);
 
-  // Build real transcript from database
+  // Build transcript using real word timestamps when stored, falling back to proportional sentence timing
   const displayTranscript: { time: number; text: string }[] = useMemo(() => {
-    const insights = recording?.feedback?.key_insights as any;
-    const fullTranscript = insights?.transcript || "";
+    const insights = (recording?.feedback?.key_insights ?? {}) as {
+      transcript?: string;
+      word_timestamps?: { word: string; start: number; end: number }[];
+    };
+    const fullTranscript = insights.transcript || "";
     if (!fullTranscript) {
       return [
         { time: 0, text: "No transcript available. This may be an older recording processed before transcript storage was implemented." }
       ];
     }
-    // Split transcript into sentences and estimate timestamps
-    // This is a temporary solution until we store word timestamps
     const sentences = fullTranscript.match(/[^.!?]+[.!?]+/g) || [fullTranscript];
+    const wordTimestamps = Array.isArray(insights.word_timestamps) ? insights.word_timestamps : [];
+
+    if (wordTimestamps.length > 0) {
+      let wordCursor = 0;
+      return sentences.map((sentence) => {
+        const wordsInSentence = sentence.trim().split(/\s+/).filter(Boolean).length;
+        const startSec = wordTimestamps[Math.min(wordCursor, wordTimestamps.length - 1)]?.start ?? 0;
+        wordCursor += wordsInSentence;
+        return {
+          time: Math.max(0, Math.floor(startSec)),
+          text: sentence.trim(),
+        };
+      });
+    }
+
     const avgDuration = (recording?.duration_seconds || 60) / sentences.length;
     return sentences.map((sentence: string, index: number) => ({
       time: Math.floor(index * avgDuration),
@@ -242,16 +311,20 @@ const Analysis = () => {
                       <div className="bg-card rounded-[20px] border border-border p-3 overflow-hidden h-full flex flex-col justify-center relative group">
                         <div className="bg-card rounded-xl shadow-sm overflow-hidden aspect-video relative flex-shrink-0">
                           {(() => {
-                            const videoUrl = recording?.video_url;
-                            const publicUrl = videoUrl 
-                              ? supabase.storage.from('recordings').getPublicUrl(videoUrl).data.publicUrl 
-                              : null;
-                            
-                            if (!videoUrl) {
+                            if (!recording?.video_url || recording?.source_deleted_at || !signedVideoUrl) {
                               return (
-                                <div className="absolute inset-0 flex flex-col items-center justify-center bg-muted text-muted-foreground/60">
+                                <div className="absolute inset-0 flex flex-col items-center justify-center bg-muted text-muted-foreground/60 px-4 text-center">
                                   <AlertCircle className="h-8 w-8 mb-2" />
-                                  <p className="text-sm font-medium text-foreground">Video Unavailable</p>
+                                  <p className="text-sm font-medium text-foreground">
+                                    {recording?.source_deleted_at
+                                      ? 'Original Video Deleted per Privacy Policy'
+                                      : videoUrlError
+                                      ? 'Video Playback Unavailable'
+                                      : 'Loading Secure Video...'}
+                                  </p>
+                                  {videoUrlError && (
+                                    <p className="text-xs text-muted-foreground mt-1">{videoUrlError}</p>
+                                  )}
                                 </div>
                               );
                             }
@@ -259,6 +332,7 @@ const Analysis = () => {
                             return (
                               <video 
                                 ref={videoRef}
+                                key={signedVideoUrl}
                                 controls 
                                 className="w-full h-full object-cover rounded-xl"
                                 preload="metadata"
@@ -266,8 +340,8 @@ const Analysis = () => {
                                 onPause={() => setIsPlaying(false)}
                                 onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
                               >
-                                <source src={publicUrl || ''} type="video/mp4" />
-                                <source src={publicUrl || ''} type="video/webm" />
+                                <source src={signedVideoUrl} type="video/mp4" />
+                                <source src={signedVideoUrl} type="video/webm" />
                                 Your browser does not support the video tag.
                               </video>
                             );

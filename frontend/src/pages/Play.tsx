@@ -46,7 +46,7 @@ export default function Play() {
               </div>
 
               <h1 className="text-3xl md:text-4xl font-bold tracking-tight">
-                Master Your Speech, <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-primary/80 to-primary/60">Level by Level.</span>
+                Master Your Speech, <span className="text-primary-foreground underline decoration-primary-foreground/40 underline-offset-4">Level by Level.</span>
               </h1>
 
               <p className="text-primary-foreground/80 text-sm md:text-base leading-relaxed">

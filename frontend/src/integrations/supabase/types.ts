@@ -1,4 +1,4 @@
-﻿export type Json =
+export type Json =
   | string
   | number
   | boolean
@@ -51,6 +51,7 @@ export type Database = {
       }
       feedback: {
         Row: {
+          advanced_metrics: Json | null
           clarity_score: number | null
           confidence_score: number | null
           created_at: string | null
@@ -68,6 +69,7 @@ export type Database = {
           tone_score: number | null
         }
         Insert: {
+          advanced_metrics?: Json | null
           clarity_score?: number | null
           confidence_score?: number | null
           created_at?: string | null
@@ -85,6 +87,7 @@ export type Database = {
           tone_score?: number | null
         }
         Update: {
+          advanced_metrics?: Json | null
           clarity_score?: number | null
           confidence_score?: number | null
           created_at?: string | null
@@ -425,6 +428,10 @@ export type Database = {
           id: string
           metadata: Json | null
           notified: boolean
+          processing_lease_until: string | null
+          processing_started_at: string | null
+          processing_worker_id: string | null
+          source_deleted_at: string | null
           status: string | null
           thumbnail_url: string | null
           title: string | null
@@ -440,6 +447,10 @@ export type Database = {
           id?: string
           metadata?: Json | null
           notified?: boolean
+          processing_lease_until?: string | null
+          processing_started_at?: string | null
+          processing_worker_id?: string | null
+          source_deleted_at?: string | null
           status?: string | null
           thumbnail_url?: string | null
           title?: string | null
@@ -455,6 +466,10 @@ export type Database = {
           id?: string
           metadata?: Json | null
           notified?: boolean
+          processing_lease_until?: string | null
+          processing_started_at?: string | null
+          processing_worker_id?: string | null
+          source_deleted_at?: string | null
           status?: string | null
           thumbnail_url?: string | null
           title?: string | null

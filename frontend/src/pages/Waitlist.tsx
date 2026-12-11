@@ -56,7 +56,6 @@ import { logEvent, ANALYTICS_EVENTS } from "@/utils/analytics";
 const Waitlist = () => {
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState("");
-  const [waitlistCount, setWaitlistCount] = useState(0);
 
   useEffect(() => {
     // Log page view
@@ -64,9 +63,6 @@ const Waitlist = () => {
       page: "/waitlist",
       title: "Join Waitlist",
     });
-
-    // Use a realistic static count (no fake animation)
-    setWaitlistCount(35);
 
     return () => {};
   }, []);
@@ -109,7 +105,7 @@ const Waitlist = () => {
             {/* Social Proof */}
             <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground mb-12">
               <Users className="h-4 w-4" />
-              <span>Join <strong className="text-foreground text-lg">{waitlistCount}+</strong> people already on the waitlist</span>
+              <span>Reserve your early-access spot on the waitlist</span>
             </div>
           </div>
         </section>

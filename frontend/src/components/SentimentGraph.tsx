@@ -131,6 +131,13 @@ const SentimentGraph: React.FC<SentimentGraphProps> = ({ data, dominantEmotion =
       )}
 
       <div className="flex-1 w-full min-h-[250px]">
+        {data.length === 0 ? (
+          <div className="h-full flex items-center justify-center rounded-2xl border border-dashed border-[#E8F0EC] bg-[#FAFBFA] p-6 text-center">
+            <p className="text-sm font-medium text-gray-500">
+              Time-series delivery curve unavailable for this session. Emotion summary above reflects transcript classification.
+            </p>
+          </div>
+        ) : (
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
             <defs>
@@ -165,6 +172,7 @@ const SentimentGraph: React.FC<SentimentGraphProps> = ({ data, dominantEmotion =
             />
           </AreaChart>
         </ResponsiveContainer>
+        )}
       </div>
     </div>
   );

@@ -1,25 +1,6 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-
-interface Recording {
-  id: string;
-  title?: string;
-  created_at: string;
-  duration_seconds?: number;
-}
-
-interface AnalysisData {
-  overall_score: number;
-  metrics: {
-    clarity?: { score: number; filler_word_count?: number; feedback?: string };
-    pacing?: { score: number; feedback?: string };
-    posture?: { score: number };
-    sentiment?: { score: number };
-    structure_score?: number;
-  };
-  advanced_metrics?: Record<string, unknown>;
-  transcript_summary?: string;
-}
+import type { ActionItem, AnalysisData } from './AnalysisResults';
 
 export interface ExportReportProps {
   analysis: AnalysisData;
@@ -28,7 +9,7 @@ export interface ExportReportProps {
   recordingTitle: string;
   recordingDate: string;
   recordingDuration?: number;
-  actionItems: { id: string; text: string; timestamp: number; completed: boolean }[];
+  actionItems: ActionItem[];
   sentimentData: { time: string; score: number; label: string }[];
   pngRef: React.RefObject<HTMLDivElement>;
   pdfRef: React.RefObject<HTMLDivElement>;
@@ -154,7 +135,25 @@ export default function ExportReport(props: ExportReportProps) {
   const clarity = analysis?.metrics?.clarity?.score ?? 0;
   const pacing = analysis?.metrics?.pacing?.score ?? 0;
   const posture = analysis?.metrics?.posture?.score ?? 0;
+  const postureAvailable = analysis?.metrics?.posture?.available !== false && analysis?.metrics?.posture?.score != null;
   const dominant = analysis?.metrics?.sentiment?.score ?? sentimentData?.[0]?.label ?? 'Neutral';
+  const fillerCount = analysis?.metrics?.clarity?.filler_word_count ?? 0;
+  const biggestWins = [
+    {
+      title: fillerCount === 0 ? 'Zero Fillers' : fillerCount <= 3 ? 'Low Filler Count' : 'Session Completed',
+      subtitle: fillerCount === 0 ? 'Kept your speech completely clean' : `${fillerCount} filler word${fillerCount === 1 ? '' : 's'} detected`,
+    },
+    {
+      title: pacing >= 75 ? 'Steady Pace' : 'Active Pacing',
+      subtitle: analysis?.metrics?.pacing?.feedback || 'Measured pacing progression',
+    },
+    {
+      title: clarity >= 75 ? 'Clear Delivery' : 'Reflective Focus',
+      subtitle: `Clarity measured at ${clarity}/100`,
+    },
+  ];
+  const scoreBand =
+    score >= 85 ? 'Strong multi-signal delivery' : score >= 70 ? 'Solid foundational delivery' : 'Building communication momentum';
   const dateStr = new Date(recordingDate || Date.now()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const reportId = `TFY-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
   const [qr, setQr] = useState('');
@@ -168,12 +167,11 @@ export default function ExportReport(props: ExportReportProps) {
     { label: 'Posture', value: posture },
   ];
   const fixes = actionItems.slice(0, 3).map((a) => a.text.length > 42 ? a.text.slice(0, 42) + '…' : a.text);
-  const structureScore = analysis?.metrics?.structure_score ?? 70;
-  const fillerCount = analysis?.metrics?.clarity?.filler_word_count ?? 3;
+  const structureScore = analysis?.metrics?.structure_score ?? 0;
   const structureRows = [
-    { label: 'Sentence Length', value: Math.min(100, structureScore) },
-    { label: 'Transition Words', value: Math.min(100, structureScore - 8) },
-    { label: 'Filler Phrases', value: Math.max(20, 100 - fillerCount * 8) },
+    { label: 'Structure Flow', value: Math.min(100, structureScore) },
+    { label: 'Clarity Control', value: Math.min(100, clarity) },
+    { label: 'Low Filler Rate', value: Math.max(20, 100 - fillerCount * 8) },
   ];
   const strengths = takeaways.filter((_, i) => i % 2 === 0).slice(0, 3);
   const focus = takeaways.filter((_, i) => i % 2 === 1).slice(0, 3);
@@ -225,15 +223,15 @@ export default function ExportReport(props: ExportReportProps) {
           <div style={{ textAlign: 'right' }}><div style={{ fontSize: 17, fontWeight: 750 }}>AI Communication Report</div><div style={{ fontSize: 12, color: '#6B7280' }}>{dateStr} · {recordingDuration ? fmt(recordingDuration) : 'Reflection'}</div></div>
         </div>
         <div style={{ ...card, height: 228, boxSizing: 'border-box', padding: '26px 30px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'linear-gradient(120deg,#FFFFFF 0%,#F4FCF8 100%)', marginBottom: 15 }}>
-          <div style={{ width: 310 }}><div style={{ color: '#6B7280', fontSize: 11, fontWeight: 800, letterSpacing: 2.2 }}>OVERALL PERFORMANCE</div><div style={{ marginTop: 13, fontSize: 37, fontWeight: 800, letterSpacing: -1.4 }}>Confidence Score</div><div style={{ marginTop: 9, color: '#64748B', fontSize: 15, lineHeight: 1.4 }}>A combined score based on clarity, pacing, posture and thought structure.</div><div style={{ display: 'inline-block', marginTop: 15, color: '#078C5C', background: '#E3F9EE', borderRadius: 20, padding: '7px 13px', fontSize: 12, fontWeight: 700 }}>↗ Better than 70% of other speakers</div></div>
-          <div style={{ width: 270, textAlign: 'center' }}><SemiGauge score={score} size={250} /><div style={{ marginTop: -7, display: 'inline-block', background: '#DCF9E9', color: '#078C5C', borderRadius: 22, padding: '8px 19px', fontSize: 14, fontWeight: 800 }}>{score >= 70 ? 'Better than Average' : 'Building Momentum'}</div></div>
-          <div style={{ width: 210, padding: 18, borderRadius: 18, background: '#EAF8F2', color: '#1F2937', fontSize: 14, lineHeight: 1.45, fontStyle: 'italic' }}>“You communicate with clarity. Keep building on your strengths!”</div>
+          <div style={{ width: 310 }}><div style={{ color: '#6B7280', fontSize: 11, fontWeight: 800, letterSpacing: 2.2 }}>OVERALL PERFORMANCE</div><div style={{ marginTop: 13, fontSize: 37, fontWeight: 800, letterSpacing: -1.4 }}>Confidence Score</div><div style={{ marginTop: 9, color: '#64748B', fontSize: 15, lineHeight: 1.4 }}>A combined score based on clarity, pacing, posture and thought structure.</div><div style={{ display: 'inline-block', marginTop: 15, color: '#078C5C', background: '#E3F9EE', borderRadius: 20, padding: '7px 13px', fontSize: 12, fontWeight: 700 }}>{scoreBand}</div></div>
+          <div style={{ width: 270, textAlign: 'center' }}><SemiGauge score={score} size={250} /><div style={{ marginTop: -7, display: 'inline-block', background: '#DCF9E9', color: '#078C5C', borderRadius: 22, padding: '8px 19px', fontSize: 14, fontWeight: 800 }}>{score >= 70 ? 'Solid Delivery' : 'Building Momentum'}</div></div>
+          <div style={{ width: 210, padding: 18, borderRadius: 18, background: '#EAF8F2', color: '#1F2937', fontSize: 14, lineHeight: 1.45, fontStyle: 'italic' }}>“{takeaways[0] || 'Keep building on your measured speaking strengths!'}”</div>
         </div>
-        <div style={{ display: 'flex', gap: 15, marginBottom: 15 }}>{metrics.map((metric, index) => { const good = metric.value >= 70; const accent = good ? '#16C784' : '#EF4444'; const icon = ['♩', '〰', '♙'][index]; return <div key={metric.label} style={{ ...card, flex: 1, height: 142, boxSizing: 'border-box', padding: 17, borderColor: good ? '#E8F0EC' : '#FDE2E2', background: good ? '#FFFFFF' : '#FFF9F9' }}><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><div style={{ width: 37, height: 37, display: 'grid', placeItems: 'center', borderRadius: '50%', color: accent, background: good ? '#EAF8F2' : '#FEECEC', fontSize: 21 }}>{icon}</div><div style={{ fontSize: 17, fontWeight: 800 }}>{metric.label}<div style={{ marginTop: 4, color: accent, fontSize: 10, letterSpacing: 1.2 }}>{good ? 'EXCELLENT' : 'NEEDS WORK'}</div></div><div style={{ marginLeft: 'auto', color: accent, fontSize: 28, fontWeight: 800 }}>{metric.value}<span style={{ fontSize: 12, color: '#94A3B8', fontWeight: 500 }}> /100</span></div></div><div style={{ height: 9, overflow: 'hidden', borderRadius: 8, background: '#E8F0EC', marginTop: 16 }}><div style={{ height: '100%', width: `${metric.value}%`, borderRadius: 8, background: accent }} /></div><div style={{ marginTop: 10, fontSize: 11.5, color: '#64748B' }}>{metric.label === 'Clarity' ? 'Speaks clearly with minimal filler words.' : metric.label === 'Pacing' ? 'Maintains a steady and natural pace.' : 'Eye contact and posture can be improved.'}</div></div>; })}</div>
-        <div style={{ ...card, height: 130, boxSizing: 'border-box', padding: '19px 24px', background: 'linear-gradient(110deg,#FFFFFF,#ECFBF4)', borderLeft: '4px solid #16C784', display: 'flex', alignItems: 'center', marginBottom: 15 }}><div style={{ flex: 1 }}><div style={{ fontSize: 20, fontWeight: 800, marginBottom: 10 }}>⚡ &nbsp;Key Takeaways</div>{takeaways.slice(0, 3).map((takeaway, index) => <div key={takeaway} style={{ color: '#334155', fontSize: 12.5, marginTop: 5 }}><span style={{ color: '#16C784', fontWeight: 900, marginRight: 9 }}>●</span>{takeaway}</div>)}</div><div style={{ width: 250, borderLeft: '1px solid #BFEEDA', paddingLeft: 20, color: '#334155', fontSize: 14, fontStyle: 'italic', lineHeight: 1.45 }}>“Small improvements in pacing and posture can make your message even more powerful.”</div></div>
+        <div style={{ display: 'flex', gap: 15, marginBottom: 15 }}>{metrics.map((metric, index) => { const good = metric.value >= 70; const accent = good ? '#16C784' : '#EF4444'; const icon = ['♩', '〰', '♙'][index]; return <div key={metric.label} style={{ ...card, flex: 1, height: 142, boxSizing: 'border-box', padding: 17, borderColor: good ? '#E8F0EC' : '#FDE2E2', background: good ? '#FFFFFF' : '#FFF9F9' }}><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><div style={{ width: 37, height: 37, display: 'grid', placeItems: 'center', borderRadius: '50%', color: accent, background: good ? '#EAF8F2' : '#FEECEC', fontSize: 21 }}>{icon}</div><div style={{ fontSize: 17, fontWeight: 800 }}>{metric.label}<div style={{ marginTop: 4, color: accent, fontSize: 10, letterSpacing: 1.2 }}>{metric.label === 'Posture' && !postureAvailable ? 'UNAVAILABLE' : good ? 'EXCELLENT' : 'NEEDS WORK'}</div></div><div style={{ marginLeft: 'auto', color: accent, fontSize: 28, fontWeight: 800 }}>{metric.label === 'Posture' && !postureAvailable ? '—' : metric.value}<span style={{ fontSize: 12, color: '#94A3B8', fontWeight: 500 }}> /100</span></div></div><div style={{ height: 9, overflow: 'hidden', borderRadius: 8, background: '#E8F0EC', marginTop: 16 }}><div style={{ height: '100%', width: `${metric.value}%`, borderRadius: 8, background: accent }} /></div><div style={{ marginTop: 10, fontSize: 11.5, color: '#64748B' }}>{metric.label === 'Clarity' ? 'Measured fluency and filler control.' : metric.label === 'Pacing' ? 'Measured speaking pace stability.' : postureAvailable ? 'Frame centering and posture alignment.' : 'Camera posture telemetry unavailable.'}</div></div>; })}</div>
+        <div style={{ ...card, height: 130, boxSizing: 'border-box', padding: '19px 24px', background: 'linear-gradient(110deg,#FFFFFF,#ECFBF4)', borderLeft: '4px solid #16C784', display: 'flex', alignItems: 'center', marginBottom: 15 }}><div style={{ flex: 1 }}><div style={{ fontSize: 20, fontWeight: 800, marginBottom: 10 }}>⚡ &nbsp;Key Takeaways</div>{takeaways.slice(0, 3).map((takeaway) => <div key={takeaway} style={{ color: '#334155', fontSize: 12.5, marginTop: 5 }}><span style={{ color: '#16C784', fontWeight: 900, marginRight: 9 }}>●</span>{takeaway}</div>)}</div><div style={{ width: 250, borderLeft: '1px solid #BFEEDA', paddingLeft: 20, color: '#334155', fontSize: 14, fontStyle: 'italic', lineHeight: 1.45 }}>“Small improvements in pacing and posture can make your message even more powerful.”</div></div>
         <div style={{ ...card, height: 193, boxSizing: 'border-box', padding: '16px 24px', marginBottom: 15 }}><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}><div><div style={{ fontSize: 19, fontWeight: 800 }}>▥ &nbsp;Emotional Tone</div><div style={{ marginTop: 3, fontSize: 11.5, color: '#6B7280' }}>Multi-emotion analysis across your reflection</div></div><div style={{ borderRadius: 20, padding: '8px 14px', color: '#078C5C', background: '#EAF8F2', fontSize: 12, fontWeight: 800 }}>{dominant} · {score}%</div></div><div style={{ display: 'flex', gap: 10, alignItems: 'stretch', marginTop: 8 }}><div style={{ width: 50, paddingTop: 19, fontSize: 10, color: '#64748B', lineHeight: 3.1 }}>Positive<br />Neutral<br />Negative</div><div style={{ flex: 1 }}><ToneChart data={sentimentData} w={800} h={90} /><div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748B', fontSize: 10 }}>{sentimentData.filter((_, i) => i === 0 || i === sentimentData.length - 1 || i === Math.floor(sentimentData.length / 2)).map(point => <span key={point.time}>{point.time}</span>)}</div></div></div></div>
-        <div style={{ ...card, height: 88, boxSizing: 'border-box', padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 15, background: '#F5FCF8', marginBottom: 15 }}><div style={{ minWidth: 212 }}><div style={{ fontSize: 18, fontWeight: 800 }}>🏆 &nbsp;Biggest Wins</div><div style={{ fontSize: 11, color: '#6B7280', marginTop: 3 }}>What you did really well</div></div>{['Zero Fillers', 'Steady Pace', 'Clear Delivery'].map((win, index) => <div key={win} style={{ flex: 1, display: 'flex', gap: 10, alignItems: 'center', background: '#fff', borderRadius: 12, padding: '10px 11px', border: '1px solid #E8F0EC' }}><span style={{ color: '#078C5C', fontWeight: 900, fontSize: 18 }}>✓</span><div><div style={{ fontWeight: 800, fontSize: 12 }}>{win}</div><div style={{ fontSize: 10.5, color: '#6B7280' }}>{['Kept your speech clean', 'Maintained good rhythm', 'Ideas were easy to follow'][index]}</div></div></div>)}</div>
-        <div style={{ ...card, height: 144, boxSizing: 'border-box', padding: '15px 18px', display: 'flex', alignItems: 'center', gap: 14, borderColor: '#FDE2E2', background: '#FFF9F9', marginBottom: 15 }}><div style={{ width: 230 }}><div style={{ fontSize: 18, fontWeight: 800 }}>◎ &nbsp;Next 3 Improvements</div><div style={{ fontSize: 11.5, color: '#6B7280', marginTop: 5 }}>Actionable suggestions for your next session</div></div>{actionItems.slice(0, 3).map((item, index) => <div key={item.id} style={{ flex: 1, height: 105, boxSizing: 'border-box', padding: '11px 12px', borderRadius: 13, background: '#fff', border: '1px solid #FCE6E6' }}><div style={{ display: 'flex', gap: 9 }}><span style={{ flexShrink: 0, width: 23, height: 23, display: 'grid', placeItems: 'center', borderRadius: '50%', color: '#EF4444', background: '#FEECEC', fontWeight: 800, fontSize: 12 }}>{index + 1}</span><span style={{ fontSize: 11.5, lineHeight: 1.35 }}>{fixes[index]}</span></div><div style={{ marginTop: 9, borderRadius: 8, textAlign: 'center', padding: 6, color: '#EF4444', background: '#FFF2F2', fontSize: 10.5, fontWeight: 700 }}>▶ &nbsp;Jump to {fmt(item.timestamp)}</div></div>)}</div>
+        <div style={{ ...card, height: 88, boxSizing: 'border-box', padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 15, background: '#F5FCF8', marginBottom: 15 }}><div style={{ minWidth: 212 }}><div style={{ fontSize: 18, fontWeight: 800 }}>🏆 &nbsp;Biggest Wins</div><div style={{ fontSize: 11, color: '#6B7280', marginTop: 3 }}>What you did really well</div></div>{biggestWins.map((win) => <div key={win.title} style={{ flex: 1, display: 'flex', gap: 10, alignItems: 'center', background: '#fff', borderRadius: 12, padding: '10px 11px', border: '1px solid #E8F0EC' }}><span style={{ color: '#078C5C', fontWeight: 900, fontSize: 18 }}>✓</span><div><div style={{ fontWeight: 800, fontSize: 12 }}>{win.title}</div><div style={{ fontSize: 10.5, color: '#6B7280' }}>{win.subtitle}</div></div></div>)}</div>
+        <div style={{ ...card, height: 144, boxSizing: 'border-box', padding: '15px 18px', display: 'flex', alignItems: 'center', gap: 14, borderColor: '#FDE2E2', background: '#FFF9F9', marginBottom: 15 }}><div style={{ width: 230 }}><div style={{ fontSize: 18, fontWeight: 800 }}>◎ &nbsp;Next 3 Improvements</div><div style={{ fontSize: 11.5, color: '#6B7280', marginTop: 5 }}>Actionable suggestions for your next session</div></div>{actionItems.slice(0, 3).map((item, index) => <div key={item.id} style={{ flex: 1, height: 105, boxSizing: 'border-box', padding: '11px 12px', borderRadius: 13, background: '#fff', border: '1px solid #FCE6E6' }}><div style={{ display: 'flex', gap: 9 }}><span style={{ flexShrink: 0, width: 23, height: 23, display: 'grid', placeItems: 'center', borderRadius: '50%', color: '#EF4444', background: '#FEECEC', fontWeight: 800, fontSize: 12 }}>{index + 1}</span><span style={{ fontSize: 11.5, lineHeight: 1.35 }}>{fixes[index]}</span></div><div style={{ marginTop: 9, borderRadius: 8, textAlign: 'center', padding: 6, color: '#EF4444', background: '#FFF2F2', fontSize: 10.5, fontWeight: 700 }}>{item.timestamp != null ? `▶ Jump to ${fmt(item.timestamp)}` : 'Action Focus'}</div></div>)}</div>
         <div style={{ ...card, height: 90, boxSizing: 'border-box', padding: '17px 24px', background: 'linear-gradient(110deg,#FFFFFF,#EAF8F2)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 13 }}><div><div style={{ fontSize: 18, fontWeight: 800 }}>Keep the streak alive!</div><div style={{ marginTop: 5, fontSize: 12, color: '#64748B' }}>Practice regularly and see your communication improve every session.</div></div><div style={{ minWidth: 315, color: '#fff', borderRadius: 25, textAlign: 'center', padding: '13px 18px', fontSize: 13, fontWeight: 800, background: 'linear-gradient(100deg,#00A88A,#16C784)' }}>Record your next reflection &nbsp; →</div></div>
         <div style={{ height: 42, padding: '0 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><div style={{ display: 'flex', gap: 9, alignItems: 'center' }}><span style={{ width: 31, height: 31, display: 'grid', placeItems: 'center', borderRadius: 9, color: '#fff', background: '#16C784', fontSize: 18 }}>✦</span><div><div style={{ fontSize: 12, fontWeight: 800 }}>The Future You</div><div style={{ fontSize: 9.5, color: '#6B7280' }}>Build confidence through daily reflections and AI-powered feedback.</div></div></div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{qr && <img src={qr} alt="QR code for The Future You" style={{ width: 35, height: 35 }} />}<div style={{ color: '#64748B', fontSize: 10, lineHeight: 1.35 }}>Generated by <b style={{ color: '#111827' }}>The Future You</b><br />thefutureyou.vercel.app</div></div></div>
       </div>

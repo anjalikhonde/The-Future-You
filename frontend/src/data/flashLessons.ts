@@ -9,7 +9,18 @@ export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard les
     cards: [ // the 7 cards
       { kind: "hook", text: "Your first sentence sounds mumbled, and the rest of the talk never recovers." }, // card 1
       { kind: "concept", text: "Warm up your tongue before you speak, just like you stretch before a run." }, // card 2
-      { kind: "flip", question: "How many times do you repeat each twister?", answer: "5 times. Start slow, then get faster." }, // card 3
+      { // card 3: interactive practice card
+        kind: "try", // try card type
+        title: "Warm up your tongue", // card title
+        instruction: "Read the twister out loud. Slow first, then faster. Press Hear it if you want to listen first.", // what to do
+        phrase: "She sells seashells by the seashore.", // phrase to practise
+        rounds: [ // three speaking rounds
+          { label: "Slow: say every sound clearly", seconds: 12 }, // slow round
+          { label: "Normal speed", seconds: 10 }, // normal round
+          { label: "Fast, but still clear", seconds: 8 }, // fast round
+        ], // end of rounds
+        doneText: "Nice! Three rounds wake up your lips and tongue. Each round gets faster and clearer.", // shown when done
+      }, // end of card 3
       { kind: "saythis", dont: "Walk into a presentation cold.", say: "Say \"Unique New York\" 5 times first." }, // card 4
       { kind: "quiz", question: "Why do tongue twisters help?", options: ["They make your voice louder.", "They activate the muscles of your tongue.", "They teach grammar."], answerIndex: 1 }, // card 5 (B = 1)
       { kind: "tryit", task: "Say \"Red lorry, yellow lorry\" 5 times, getting faster without slipping." }, // card 6

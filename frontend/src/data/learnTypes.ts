@@ -2,10 +2,11 @@
 export type Card =
   | { kind: "hook"; text: string } // Hook: the relatable problem line
   | { kind: "concept"; text: string } // Concept: the idea in one line
-  | { kind: "flip"; question: string; answer: string } // Flip card: front = question, back = answer
+  | { kind: "flip"; question: string; answer: string; hint?: string; why?: string } // Flip card: front = question, back = answer, optional hint and why
   | { kind: "saythis"; mode?: "say" | "do"; dont: string; say: string } // Don't say / Say this (or Don't do / Do this): before and after
   | { kind: "voicedemo"; title: string; examples: { label: "wrong" | "right"; text: string; rate: number; pitch: number; tip: string }[] } // Voice demo: tap avatars to hear wrong vs right
   | { kind: "quiz"; question: string; options: string[]; answerIndex: number } // Quiz: options + index of the right one
+  | { kind: "try"; title: string; instruction: string; phrase: string; rounds: { label: string; seconds: number }[]; doneText: string } // Try card: timed speaking practice
   | { kind: "tryit"; task: string } // Try it now: the 1-minute task
   | { kind: "recap"; text: string }; // Recap: the memory trick
 

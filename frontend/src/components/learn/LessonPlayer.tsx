@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"; // useState = memory, useMemo = remember value, useRef = mutable box, useEffect = cleanup
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"; // React hooks keep state and clean up work
 import { Link } from "react-router-dom"; // Link for going back to the Learn page
 import { motion, AnimatePresence } from "framer-motion"; // motion = animated tags, AnimatePresence = animate things leaving the screen
 import type { FlashLesson, Card } from "../../data/learnTypes"; // import our lesson type and card type
@@ -28,27 +28,38 @@ function Confetti() { // confetti burst for the recap card
   );
 } // end of Confetti
 
-function FlipCard({ question, answer }: { question: string; answer: string }) { // 3D flip card
+function FlipCard({ question, answer, hint, why, onFlip }: { question: string; answer: string; hint?: string; why?: string; onFlip: () => void }) { // 3D flip card
   const [flipped, setFlipped] = useState(false); // remembers if the card is flipped
   return ( // what shows on screen
     <div> {/* outer box */}
       <div style={{ perspective: 1000 }}> {/* perspective gives the 3D depth */}
         <motion.div // the part that rotates
-          className="relative min-h-[130px]" // keeps space for the text
+          className="relative min-h-[150px]" // keeps space for the text and optional why box
           style={{ transformStyle: "preserve-3d" }} // keep both faces in 3D space
           animate={{ rotateY: flipped ? 180 : 0 }} // rotate half a turn when flipped
           transition={{ duration: 0.6 }} // takes 0.6 seconds
         >
           <div className="absolute inset-0" style={{ backfaceVisibility: "hidden" }}>{question}</div> {/* front face: question, hidden when turned away */}
-          <div className="absolute inset-0" style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}>{answer}</div> {/* back face: answer, pre-turned around */}
+          <div className="absolute inset-0 overflow-y-auto" style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}> {/* back face: answer, pre-turned around */}
+            <p>{answer}</p> {/* the answer text */}
+            {why && ( // show why only when provided
+              <div className="mt-2 rounded-xl bg-white/15 p-2.5 text-xs"> {/* small box for why it works */}
+                <p className="font-bold uppercase tracking-wide opacity-90">Why it works</p> {/* label */}
+                <p className="mt-0.5 text-white/95">{why}</p> {/* explanation text */}
+              </div>
+            )}
+          </div>
         </motion.div>
       </div>
-      <button onClick={() => setFlipped(!flipped)}>{flipped ? "Show question" : "Flip to see answer"}</button> {/* toggles the flip */}
+      {!flipped && ( // show hint on the front above the flip button
+        <p className="mt-2 text-xs text-white/85">{hint ?? "Think of your answer, then flip to check."}</p> // custom hint or default prompt
+      )}
+      <button onClick={() => { setFlipped(!flipped); if (!flipped) onFlip(); }}>{flipped ? "Show question" : "Flip to see answer"}</button> {/* flip and unlock the card */}
     </div>
   );
 } // end of FlipCard
 
-function QuizCard({ question, options, answerIndex }: { question: string; options: string[]; answerIndex: number }) { // quiz card
+function QuizCard({ question, options, answerIndex, onAnswered }: { question: string; options: string[]; answerIndex: number; onAnswered: () => void }) { // quiz card
   const [picked, setPicked] = useState<number | null>(null); // which option was tapped, null = none yet
   return ( // what shows on screen
     <div> {/* outer box */}
@@ -76,7 +87,7 @@ function QuizCard({ question, options, answerIndex }: { question: string; option
             }
             transition={{ duration: 0.4 }} // animation length
           >
-            <button className={btnClass} onClick={() => setPicked(i)} disabled={picked !== null}>{option}</button> {/* tap to answer, locked after first tap */}
+            <button className={btnClass} onClick={() => { setPicked(i); onAnswered(); }} disabled={picked !== null}>{option}</button> {/* answer once and unlock Next */}
           </motion.div>
         );
       })}
@@ -217,6 +228,108 @@ function pickFemaleVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice |
   }
   return null; // fall back to default voice if none matched
 } // end of pickFemaleVoice
+
+function TryCard({ title, instruction, phrase, rounds, doneText, onCompleted }: { title: string; instruction: string; phrase: string; rounds: { label: string; seconds: number }[]; doneText: string; onCompleted: () => void }) { // timed speaking practice card
+  const [roundIndex, setRoundIndex] = useState(-1); // current round, or not started
+  const [secondsLeft, setSecondsLeft] = useState(0); // seconds left in this round
+  const [inBreak, setInBreak] = useState(false); // true during the short break
+  const [isDone, setIsDone] = useState(false); // true when practice is finished
+  const timerRef = useRef<number | null>(null); // active round timer
+  const voiceRef = useRef<SpeechSynthesisVoice | null>(null); // chosen female English voice
+  const supported = typeof window !== "undefined" && "speechSynthesis" in window; // check speech support
+  const currentRound = roundIndex >= 0 ? rounds[roundIndex] : null; // get the current round
+
+  const finishPractice = () => { // finish by time or by Skip
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current); // stop any waiting timer
+    timerRef.current = null; // clear the timer reference
+    setIsDone(true); // show the done message
+    onCompleted(); // unlock the next card
+  }; // end of finishPractice
+
+  const startPractice = () => { // start the first round
+    setRoundIndex(0); // select the first round
+    setSecondsLeft(rounds[0].seconds); // set its time
+  }; // end of startPractice
+
+  const hearPhrase = () => { // speak the phrase aloud
+    if (!supported) return; // stop if speech is not available
+    window.speechSynthesis.cancel(); // stop any earlier speech
+    const utterance = new SpeechSynthesisUtterance(phrase); // make a speech request
+    const voice = voiceRef.current ?? pickFemaleVoice(window.speechSynthesis.getVoices()); // find a female English voice
+    voiceRef.current = voice; // remember the voice
+    if (voice) utterance.voice = voice; // use the voice when found
+    utterance.lang = voice?.lang ?? "en-US"; // use English speech
+    window.speechSynthesis.speak(utterance); // speak the phrase
+  }; // end of hearPhrase
+
+  useEffect(() => { // run the countdown without taps
+    if (roundIndex < 0 || isDone) return; // wait until the round starts
+    timerRef.current = window.setTimeout(() => { // wait one second
+      if (inBreak) { // move on after the one-second break
+        const nextRound = roundIndex + 1; // choose the next round
+        setRoundIndex(nextRound); // show the next round
+        setSecondsLeft(rounds[nextRound].seconds); // load its time
+        setInBreak(false); // end the break
+      } else if (secondsLeft > 1) { // keep counting down
+        setSecondsLeft(secondsLeft - 1); // remove one second
+      } else if (roundIndex === rounds.length - 1) { // finish after the last round
+        finishPractice(); // show the completion state
+      } else { // take a short break before the next round
+        setInBreak(true); // start the one-second break
+      }
+    }, 1000); // use a one-second timer
+    return () => { // clear the timer before the next tick
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current); // stop the waiting timer
+    }; // end timer cleanup
+  }, [inBreak, isDone, onCompleted, roundIndex, rounds, secondsLeft]); // update timer when its state changes
+
+  useEffect(() => () => { // clean up when leaving this card
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current); // clear the timer
+    if (supported) window.speechSynthesis.cancel(); // stop any speech
+  }, [supported]); // clean up when speech support changes
+
+  useEffect(() => { // load available voices
+    if (!supported) return; // skip if speech is not available
+    const updateVoice = () => { voiceRef.current = pickFemaleVoice(window.speechSynthesis.getVoices()); }; // find the female English voice
+    updateVoice(); // check voices now
+    window.speechSynthesis.addEventListener("voiceschanged", updateVoice); // wait for voices that load later
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", updateVoice); // remove the listener
+  }, [supported]); // watch speech support
+
+  const ringPercent = currentRound ? (inBreak ? 0 : (secondsLeft / currentRound.seconds) * 100) : 0; // work out ring progress
+
+  return ( // show phrase, rounds, and completion
+    <div> {/* outer box */}
+      <span className="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold">Try it</span> {/* card badge */}
+      <h3 className="mt-2 text-xl font-bold">{title}</h3> {/* card title */}
+      <p className="mt-1 text-base text-white/90">{instruction}</p> {/* practice directions */}
+      <p className="mt-4 text-2xl font-bold leading-snug">{phrase}</p> {/* phrase to say */}
+      {supported && <button type="button" onClick={hearPhrase} className="!mt-3 !bg-white/20 !text-white hover:!bg-white/30">Hear it</button>} {/* speak the phrase */}
+      {roundIndex < 0 && !isDone && <button type="button" onClick={startPractice} className="block w-full font-semibold !text-emerald-700">Start</button>} {/* start the rounds */}
+      {currentRound && !isDone && ( // show round progress
+        <div className="mt-4 flex items-center gap-3"> {/* round timer row */}
+          <div className="min-w-0 flex-1"> {/* round words */}
+            <p className="font-semibold">Round {roundIndex + 1} of {rounds.length}: {currentRound.label}</p> {/* round name */}
+            <p className="mt-1 text-sm">{inBreak ? "1 second break" : `${secondsLeft} seconds left`}</p> {/* time left */}
+          </div>
+          <svg className="h-14 w-14 -rotate-90" viewBox="0 0 52 52" role="img" aria-label={`${inBreak ? 1 : secondsLeft} seconds left`}> {/* countdown ring */}
+            <circle cx="26" cy="26" r="22" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="4" /> {/* ring track */}
+            <circle cx="26" cy="26" r="22" fill="none" stroke="white" strokeWidth="4" strokeDasharray="138.2" strokeDashoffset={138.2 * (1 - ringPercent / 100)} strokeLinecap="round" /> {/* ring progress */}
+          </svg> {/* end countdown ring */}
+          {/* end round timer row */}
+        </div>
+      )} {/* end round progress */}
+      {!isDone && <button type="button" onClick={finishPractice} className="!mt-2 !bg-transparent !px-1 !py-1 !text-xs !text-white underline hover:!bg-transparent">Skip</button>} {/* skip and finish */}
+      {isDone && ( // show the finished state
+        <div className="mt-3 rounded-2xl bg-white/20 p-3 text-sm"> {/* completion box */}
+          <p className="font-semibold"><span className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-xs text-white">✓</span>{doneText}</p> {/* green tick and message */}
+          {/* end completion box */}
+        </div>
+      )} {/* end finished state */}
+      {/* end outer box */}
+    </div>
+  ); // end of render
+} // end of TryCard
 
 function VoiceDemoCard({ title, examples, lessonId }: { title: string; examples: VoiceExample[]; lessonId: string }) { // interactive voice demo card
   const [active, setActive] = useState<"wrong" | "right" | null>(null); // which avatar is speaking right now
@@ -399,20 +512,22 @@ function VoiceDemoCard({ title, examples, lessonId }: { title: string; examples:
   );
 } // end of VoiceDemoCard
 
-function CardView({ card, lessonId }: { card: Card; lessonId: string }) { // shows ONE card (like when (card) in Kotlin)
+function CardView({ card, lessonId, onCompleted }: { card: Card; lessonId: string; onCompleted: () => void }) { // shows one card
   switch (card.kind) { // check which kind of card this is
     case "hook": // hook card
       return <p>{card.text}</p>; // show its text
     case "concept": // concept card
       return <p>{card.text}</p>; // show its text
     case "flip": // flip card
-      return <FlipCard question={card.question} answer={card.answer} />; // use FlipCard
+      return <FlipCard question={card.question} answer={card.answer} hint={card.hint} why={card.why} onFlip={onCompleted} />; // show the flip card
     case "saythis": // don't say / say this (or don't do / do this) card
       return <SayThisCard mode={card.mode} dont={card.dont} say={card.say} />; // use SayThisCard
     case "voicedemo": // voice demo card
       return <VoiceDemoCard title={card.title} examples={card.examples} lessonId={lessonId} />; // use VoiceDemoCard with lessonId
     case "quiz": // quiz card
-      return <QuizCard question={card.question} options={card.options} answerIndex={card.answerIndex} />; // use QuizCard
+      return <QuizCard question={card.question} options={card.options} answerIndex={card.answerIndex} onAnswered={onCompleted} />; // show the quiz
+    case "try": // timed speaking practice card
+      return <TryCard title={card.title} instruction={card.instruction} phrase={card.phrase} rounds={card.rounds} doneText={card.doneText} onCompleted={onCompleted} />; // show timed practice
     case "tryit": // try it now card
       return <p>{card.task}</p>; // show the task
     case "recap": // recap card
@@ -427,6 +542,7 @@ const kindStyle: Record<Card["kind"], { label: string; icon: string; bg: string 
   saythis: { label: "Don't say / Say this", icon: "🗣️", bg: "from-teal-500 to-emerald-500" }, // saythis: green
   voicedemo: { label: "Hear it", icon: "🎧", bg: "from-indigo-500 to-cyan-500" }, // voicedemo: indigo-cyan
   quiz: { label: "Quick quiz", icon: "🎯", bg: "from-purple-500 to-fuchsia-500" }, // quiz: purple
+  try: { label: "Practice", icon: "🖐️", bg: "from-emerald-500 to-teal-600" }, // try: emerald-teal
   tryit: { label: "Try it now", icon: "⚡", bg: "from-orange-500 to-red-500" }, // tryit: orange
   recap: { label: "Remember", icon: "🏆", bg: "from-pink-500 to-purple-600" }, // recap: pink
 }; // end of kindStyle
@@ -443,10 +559,21 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
   const [index, setIndex] = useState(0); // which card we are on
   const [dir, setDir] = useState(1); // slide direction: 1 = forward, -1 = back
   const [finished, setFinished] = useState(false); // true when the user clicks Finish
+  const [completedCards, setCompletedCards] = useState<Set<number>>(() => new Set()); // cards already completed
   const total = lesson.cards.length; // how many cards the lesson has
   const card = lesson.cards[index]; // the card we are on right now
   const isLast = index === total - 1; // true when on the last card
   const percent = finished ? 100 : ((index + 1) / total) * 100; // progress in percent (100% when finished)
+  const isLocked = (card.kind === "quiz" || card.kind === "flip" || card.kind === "try") && !completedCards.has(index); // check if Next needs an action
+  const nextHint = card.kind === "quiz" ? "Choose an answer to continue." : card.kind === "flip" ? "Flip the card to continue." : card.kind === "try" ? "Finish the rounds or skip to continue." : ""; // explain how to unlock Next
+  const markCompleted = useCallback(() => { setCompletedCards((done) => new Set(done).add(index)); }, [index]); // remember this card is done
+
+  useEffect(() => { // reset when the lesson changes
+    setIndex(0); // show the first card
+    setDir(1); // reset slide direction
+    setFinished(false); // hide the finish screen
+    setCompletedCards(new Set()); // clear card progress
+  }, [lesson.id]); // watch the lesson
 
   const go = (step: number) => { // move to another card
     setDir(step); // remember which way we are moving
@@ -457,6 +584,7 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
     setFinished(false); // hide the finish screen
     setDir(-1); // slide direction back to start
     setIndex(0); // jump back to the first card
+    setCompletedCards(new Set()); // clear card progress
   }; // end of replay
 
   return ( // what shows on screen
@@ -496,7 +624,7 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
             >
               <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">{kindStyle[card.kind].icon} {kindStyle[card.kind].label}</span> {/* pill with the card icon and type */}
               <div className="mt-4 text-lg font-medium [&_button]:mt-3 [&_button]:rounded-xl [&_button]:bg-white [&_button]:px-4 [&_button]:py-2 [&_button]:text-purple-700 [&_button:disabled]:opacity-70"> {/* text size + style every button inside */}
-                <CardView card={card} lessonId={lesson.id} /> {/* the current card content */}
+                <CardView card={card} lessonId={lesson.id} onCompleted={markCompleted} /> {/* the current card content */}
               </div>
             </motion.div>
           </AnimatePresence>
@@ -505,9 +633,12 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
       </div>
 
       {!finished && ( // hide Back and Next buttons on the finish screen
-        <div className="mt-4 flex justify-between"> {/* row for the two nav buttons */}
+        <div className="mt-4 flex items-start justify-between"> {/* row for the two nav buttons */}
           <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl border px-5 py-2 disabled:opacity-40" onClick={() => go(-1)} disabled={index === 0}>Back</motion.button> {/* back button with a press effect */}
-          <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl bg-green-600 px-5 py-2 text-white" onClick={() => (isLast ? setFinished(true) : go(1))}>{isLast ? "Finish" : "Next"}</motion.button> {/* Finish on last card, Next otherwise */}
+          <div className="flex flex-col items-end"> {/* next action and its hint */}
+            <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl bg-green-600 px-5 py-2 text-white disabled:opacity-40" onClick={() => (isLast ? setFinished(true) : go(1))} disabled={isLocked}>{isLast ? "Finish" : "Next"}</motion.button> {/* Finish on last card, Next otherwise */}
+            {isLocked && <p className="mt-1 max-w-48 text-right text-xs text-gray-500">{nextHint}</p>} {/* show what unlocks Next */}
+          </div>
         </div>
       )}
     </div>

@@ -82,3 +82,7 @@ supabase-organized/supabase/functions/.env
 # Python bytecode caches
 __pycache__/
 *.pyc
+
+
+# allow the filler sound recordings
+!frontend/public/audio/fillers/*.mp4

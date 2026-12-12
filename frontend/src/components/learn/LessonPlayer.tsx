@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"; // useState = memory, useMemo = remember value, useRef = mutable box, useEffect = cleanup
+import { Link } from "react-router-dom"; // Link for going back to the Learn page
 import { motion, AnimatePresence } from "framer-motion"; // motion = animated tags, AnimatePresence = animate things leaving the screen
 import type { FlashLesson, Card } from "../../data/learnTypes"; // import our lesson type and card type
 
@@ -52,28 +53,40 @@ function QuizCard({ question, options, answerIndex }: { question: string; option
   return ( // what shows on screen
     <div> {/* outer box */}
       <p>{question}</p> {/* the quiz question */}
-      {options.map((option, i) => ( // loop over every option
-        <motion.div // animated wrapper around each option
-          key={i} // key helps React tell rows apart
-          animate={ // choose the animation for this row
-            picked === i // is this the option the user tapped?
-              ? i === answerIndex // yes: was it the right one?
-                ? { scale: [1, 1.08, 1] } // right answer: small pop
-                : { x: [0, -10, 10, -10, 10, 0] } // wrong answer: shake left and right
-              : {} // not tapped: no animation
-          }
-          transition={{ duration: 0.4 }} // animation length
-        >
-          <button onClick={() => setPicked(i)} disabled={picked !== null}>{option}</button> {/* tap to answer, locked after first tap */}
-        </motion.div>
-      ))}
+      {options.map((option, i) => { // loop over every option
+        const isRight = i === answerIndex; // true if this option is the right answer
+        const isPicked = picked === i; // true if the user tapped this option
+        const btnClass = // choose button colour after the user taps
+          picked === null // has the user tapped yet?
+            ? "" // not yet: keep the default white look
+            : isRight // this is the right option
+              ? "!bg-green-500 !text-white !opacity-100" // turn green with white text
+              : isPicked // user tapped this wrong option
+                ? "!bg-red-500 !text-white !opacity-100" // turn red with white text
+                : "!opacity-60"; // all other options fade out
+        return ( // render the animated option row
+          <motion.div // animated wrapper around each option
+            key={i} // key helps React tell rows apart
+            animate={ // choose the animation for this row
+              picked === i // is this the option the user tapped?
+                ? i === answerIndex // yes: was it the right one?
+                  ? { scale: [1, 1.08, 1] } // right answer: small pop
+                  : { x: [0, -10, 10, -10, 10, 0] } // wrong answer: shake left and right
+                : {} // not tapped: no animation
+            }
+            transition={{ duration: 0.4 }} // animation length
+          >
+            <button className={btnClass} onClick={() => setPicked(i)} disabled={picked !== null}>{option}</button> {/* tap to answer, locked after first tap */}
+          </motion.div>
+        );
+      })}
       {picked !== null && ( // show the result only after a tap
         <motion.p // result text fades in
           className="mt-3 font-bold" // bold with space above
           initial={{ opacity: 0, y: 8 }} // start slightly lower and invisible
           animate={{ opacity: 1, y: 0 }} // move up and appear
         >
-          {picked === answerIndex ? "Correct!" : "Not quite. Right answer: " + options[answerIndex]} {/* compare tapped index with the right one */}
+          {picked === answerIndex ? "✅ Correct!" : "❌ Not quite. Right answer: " + options[answerIndex]} {/* compare tapped index with the right one */}
         </motion.p>
       )}
     </div>
@@ -242,14 +255,22 @@ type Props = { lesson: FlashLesson }; // the input: one flashcard lesson
 export default function LessonPlayer({ lesson }: Props) { // the player component
   const [index, setIndex] = useState(0); // which card we are on
   const [dir, setDir] = useState(1); // slide direction: 1 = forward, -1 = back
+  const [finished, setFinished] = useState(false); // true when the user clicks Finish
   const total = lesson.cards.length; // how many cards the lesson has
   const card = lesson.cards[index]; // the card we are on right now
-  const percent = ((index + 1) / total) * 100; // progress in percent
+  const isLast = index === total - 1; // true when on the last card
+  const percent = finished ? 100 : ((index + 1) / total) * 100; // progress in percent (100% when finished)
 
   const go = (step: number) => { // move to another card
     setDir(step); // remember which way we are moving
     setIndex(index + step); // change the card index
   }; // end of go
+
+  const replay = () => { // restart the lesson from card 1
+    setFinished(false); // hide the finish screen
+    setDir(-1); // slide direction back to start
+    setIndex(0); // jump back to the first card
+  }; // end of replay
 
   return ( // what shows on screen
     <div className="mx-auto max-w-md p-4"> {/* centred column, like a phone screen */}
@@ -257,32 +278,51 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
       <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-gray-200"> {/* grey progress track */}
         <motion.div className="h-full rounded-full bg-green-500" animate={{ width: `${percent}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} /> {/* green bar with a springy fill */}
       </div>
-      <p className="mt-1 text-sm text-gray-500">Card {index + 1} of {total}</p> {/* small counter */}
+      <p className="mt-1 text-sm text-gray-500">{finished ? "All done" : `Card ${index + 1} of ${total}`}</p> {/* small counter */}
 
-      <div className={`relative mt-4 min-h-[280px] overflow-hidden rounded-3xl bg-gradient-to-br ${kindStyle[card.kind].bg} p-6 text-white shadow-xl transition-colors`}> {/* card colour now depends on the card kind */}
-        <AnimatePresence mode="wait" custom={dir} initial={false}> {/* lets the old card animate out before the new one comes in */}
-          <motion.div // the sliding card content
-            key={index} // new key = new card, which triggers the animation
-            custom={dir} // pass the direction to the slide spec
-            variants={slide} // use the enter / center / exit spec above
-            initial="enter" // start in the enter state
-            animate="center" // move to the center state
-            exit="exit" // leave using the exit state
-            transition={{ duration: 0.25 }} // animation length
+      <div className={`relative mt-4 min-h-[280px] overflow-hidden rounded-3xl bg-gradient-to-br ${finished ? "from-green-500 to-emerald-600" : kindStyle[card.kind].bg} p-6 text-white shadow-xl transition-colors`}> {/* card colour depends on finish state or card kind */}
+        {finished ? ( // show the finish screen in place of the card
+          <motion.div // fade in the finish screen
+            initial={{ opacity: 0, scale: 0.95 }} // start slightly small
+            animate={{ opacity: 1, scale: 1 }} // grow to full size
+            className="flex min-h-[232px] flex-col items-center justify-center text-center" // center everything vertically and horizontally
           >
-            <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">{kindStyle[card.kind].icon} {kindStyle[card.kind].label}</span> {/* pill with the card icon and type */}
-            <div className="mt-4 text-lg font-medium [&_button]:mt-3 [&_button]:rounded-xl [&_button]:bg-white [&_button]:px-4 [&_button]:py-2 [&_button]:text-purple-700 [&_button:disabled]:opacity-70"> {/* text size + style every button inside */}
-              <CardView card={card} /> {/* the current card content */}
+            <span className="text-5xl">🎉</span> {/* big celebration emoji */}
+            <h3 className="mt-3 text-2xl font-bold">Lesson complete!</h3> {/* completion heading */}
+            <p className="mt-1 text-base font-medium text-white/95">{lesson.title}</p> {/* lesson title */}
+            <p className="mt-1 text-sm text-white/85">{total} cards done</p> {/* total cards completed */}
+            <div className="mt-5 flex flex-wrap justify-center gap-3"> {/* action buttons row */}
+              <button type="button" onClick={replay} className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-green-700 hover:bg-white/90">Replay lesson</button> {/* restart from card 1 */}
+              <Link to="/learn" className="rounded-xl bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30">Back to Learn</Link> {/* go back to Learn page */}
             </div>
           </motion.div>
-        </AnimatePresence>
-        {card.kind === "recap" && <Confetti key={index} />} {/* confetti only on the recap card */}
+        ) : ( // normal card view
+          <AnimatePresence mode="wait" custom={dir} initial={false}> {/* lets the old card animate out before the new one comes in */}
+            <motion.div // the sliding card content
+              key={index} // new key = new card, which triggers the animation
+              custom={dir} // pass the direction to the slide spec
+              variants={slide} // use the enter / center / exit spec above
+              initial="enter" // start in the enter state
+              animate="center" // move to the center state
+              exit="exit" // leave using the exit state
+              transition={{ duration: 0.25 }} // animation length
+            >
+              <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">{kindStyle[card.kind].icon} {kindStyle[card.kind].label}</span> {/* pill with the card icon and type */}
+              <div className="mt-4 text-lg font-medium [&_button]:mt-3 [&_button]:rounded-xl [&_button]:bg-white [&_button]:px-4 [&_button]:py-2 [&_button]:text-purple-700 [&_button:disabled]:opacity-70"> {/* text size + style every button inside */}
+                <CardView card={card} /> {/* the current card content */}
+              </div>
+            </motion.div>
+          </AnimatePresence>
+        )}
+        {(finished || card.kind === "recap") && <Confetti key={finished ? "done" : index} />} {/* confetti on recap card and finish screen */}
       </div>
 
-      <div className="mt-4 flex justify-between"> {/* row for the two nav buttons */}
-        <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl border px-5 py-2 disabled:opacity-40" onClick={() => go(-1)} disabled={index === 0}>Back</motion.button> {/* back button with a press effect */}
-        <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl bg-green-600 px-5 py-2 text-white disabled:opacity-40" onClick={() => go(1)} disabled={index === total - 1}>Next</motion.button> {/* next button with a press effect */}
-      </div>
+      {!finished && ( // hide Back and Next buttons on the finish screen
+        <div className="mt-4 flex justify-between"> {/* row for the two nav buttons */}
+          <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl border px-5 py-2 disabled:opacity-40" onClick={() => go(-1)} disabled={index === 0}>Back</motion.button> {/* back button with a press effect */}
+          <motion.button whileTap={{ scale: 0.92 }} className="rounded-xl bg-green-600 px-5 py-2 text-white" onClick={() => (isLast ? setFinished(true) : go(1))}>{isLast ? "Finish" : "Next"}</motion.button> {/* Finish on last card, Next otherwise */}
+        </div>
+      )}
     </div>
   );
 }

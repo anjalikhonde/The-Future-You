@@ -206,13 +206,26 @@ async function playFiller( // plays "hmm", "uh", or "um" (uh + hmm) and resolves
   await playTone(kind, ctx, speed, oscs, timers); // play single "hmm" or "uh"
 } // end of playFiller
 
-function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExample[] }) { // interactive voice demo card
+const DEMO_RECORDINGS = new Set(["thinking-fast-under-pressure", "clean-speech", "voice-3p", "pitch-command"]); // lessons with full wrong-way recordings
+const FEMALE_VOICES = ["Jenny", "Aria", "Zira", "Samantha", "Female"]; // preferred female English voice names
+
+function pickFemaleVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null { // picks a female English voice or null
+  const en = voices.filter((v) => v.lang.toLowerCase().startsWith("en")); // keep only English voices
+  for (const name of FEMALE_VOICES) { // check preferred names in priority order
+    const match = en.find((v) => v.name.toLowerCase().includes(name.toLowerCase())); // find first matching voice
+    if (match) return match; // return the first female match found
+  }
+  return null; // fall back to default voice if none matched
+} // end of pickFemaleVoice
+
+function VoiceDemoCard({ title, examples, lessonId }: { title: string; examples: VoiceExample[]; lessonId: string }) { // interactive voice demo card
   const [active, setActive] = useState<"wrong" | "right" | null>(null); // which avatar is speaking right now
   const [done, setDone] = useState<Record<string, boolean>>({}); // remembers which examples finished speaking
   const timersRef = useRef<number[]>([]); // holds active pause and audio timers
   const oscsRef = useRef<OscillatorNode[]>([]); // holds active Web Audio oscillators
   const ctxRef = useRef<AudioContext | null>(null); // holds the current AudioContext
-  const audioRef = useRef<HTMLAudioElement | null>(null); // holds the current filler Audio element
+  const audioRef = useRef<HTMLAudioElement | null>(null); // holds the current Audio element
+  const voiceRef = useRef<SpeechSynthesisVoice | null>(null); // holds the chosen female English voice
   const runIdRef = useRef(0); // tracks the current speech run so old callbacks stop
   const supported = typeof window !== "undefined" && "speechSynthesis" in window; // check if browser can speak
 
@@ -240,6 +253,14 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
   }; // end of stopSpeech
 
   useEffect(() => () => stopSpeech(), []); // stop everything when leaving this card
+
+  useEffect(() => { // load and watch available browser voices
+    if (!supported) return; // skip if speechSynthesis is missing
+    const updateVoice = () => { voiceRef.current = pickFemaleVoice(window.speechSynthesis.getVoices()); }; // pick female voice
+    updateVoice(); // try right away in case voices are already loaded
+    window.speechSynthesis.addEventListener("voiceschanged", updateVoice); // wait for late-loading voices
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", updateVoice); // clean up listener on unmount
+  }, [supported]); // run once when mounted
 
   const handleTap = (ex: VoiceExample) => { // runs when the user taps an avatar
     if (active === ex.label) { // did the user tap the already-speaking avatar?
@@ -277,7 +298,7 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
       }
       if (step.kind === "filler") { // play recorded filler, or fall back to synthesis
         const playRecording = () => new Promise<void>((resolve) => { // wrap Audio playback in a Promise
-          const audio = new Audio(`/audio/fillers/${step.filler}.mp4`); // load the recorded filler clip
+          const audio = new Audio(`/audio/fillers/${step.filler}.mp3`); // load the recorded mp3 filler clip
           audio.volume = 1.0; // keep filler at full volume
           audioRef.current = audio; // remember so stopSpeech can stop it
           const fallback = () => { // use synthesised sound if the file fails to load
@@ -303,6 +324,7 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
       }
       if (!supported) { runStep(i + 1); return; } // skip speech if speechSynthesis is missing
       const utter = new SpeechSynthesisUtterance(step.text); // create browser speech object
+      if (voiceRef.current) utter.voice = voiceRef.current; // use female English voice if found
       utter.rate = ex.rate; // set speaking speed
       utter.pitch = ex.pitch; // set voice pitch
       utter.volume = 0.8; // keep speech slightly softer so fillers stand out
@@ -310,6 +332,24 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
       utter.onerror = () => runStep(i + 1); // continue even if speech errors
       window.speechSynthesis.speak(utter); // start speaking this part
     }; // end of runStep
+    if (ex.label === "wrong" && DEMO_RECORDINGS.has(lessonId)) { // play full recording for supported wrong demos
+      const demoAudio = new Audio(`/audio/demos/${lessonId}.mp3`); // load the full wrong-way recording
+      demoAudio.volume = 1.0; // play recording at full volume
+      audioRef.current = demoAudio; // remember so stopSpeech can pause and rewind it
+      const fallbackToSteps = () => { // fall back to token speech if the file fails
+        if (audioRef.current === demoAudio) audioRef.current = null; // clear reference
+        if (runIdRef.current !== myRun) return; // stop if cancelled
+        if (!supported && !ctxRef.current) { finish(); return; } // show bubble and tip if no audio works
+        runStep(0); // run the normal token steps
+      }; // end of fallbackToSteps
+      demoAudio.addEventListener("ended", () => { // finish when recording ends
+        if (audioRef.current === demoAudio) audioRef.current = null; // clear reference
+        finish(); // stop bouncing and show tip
+      }, { once: true }); // run listener only once
+      demoAudio.addEventListener("error", fallbackToSteps, { once: true }); // fall back on load error
+      void demoAudio.play().catch(fallbackToSteps); // start playing or fall back
+      return; // wait for demo recording
+    }
     if (!supported && !ctxRef.current) { // neither speech nor Web Audio available
       setDone((prev) => ({ ...prev, [ex.label]: true })); // still show bubble and tip
       return; // exit early
@@ -359,7 +399,7 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
   );
 } // end of VoiceDemoCard
 
-function CardView({ card }: { card: Card }) { // shows ONE card (like when (card) in Kotlin)
+function CardView({ card, lessonId }: { card: Card; lessonId: string }) { // shows ONE card (like when (card) in Kotlin)
   switch (card.kind) { // check which kind of card this is
     case "hook": // hook card
       return <p>{card.text}</p>; // show its text
@@ -370,7 +410,7 @@ function CardView({ card }: { card: Card }) { // shows ONE card (like when (card
     case "saythis": // don't say / say this (or don't do / do this) card
       return <SayThisCard mode={card.mode} dont={card.dont} say={card.say} />; // use SayThisCard
     case "voicedemo": // voice demo card
-      return <VoiceDemoCard title={card.title} examples={card.examples} />; // use VoiceDemoCard
+      return <VoiceDemoCard title={card.title} examples={card.examples} lessonId={lessonId} />; // use VoiceDemoCard with lessonId
     case "quiz": // quiz card
       return <QuizCard question={card.question} options={card.options} answerIndex={card.answerIndex} />; // use QuizCard
     case "tryit": // try it now card
@@ -456,7 +496,7 @@ export default function LessonPlayer({ lesson }: Props) { // the player componen
             >
               <span className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">{kindStyle[card.kind].icon} {kindStyle[card.kind].label}</span> {/* pill with the card icon and type */}
               <div className="mt-4 text-lg font-medium [&_button]:mt-3 [&_button]:rounded-xl [&_button]:bg-white [&_button]:px-4 [&_button]:py-2 [&_button]:text-purple-700 [&_button:disabled]:opacity-70"> {/* text size + style every button inside */}
-                <CardView card={card} /> {/* the current card content */}
+                <CardView card={card} lessonId={lesson.id} /> {/* the current card content */}
               </div>
             </motion.div>
           </AnimatePresence>

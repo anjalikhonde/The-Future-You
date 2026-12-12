@@ -110,19 +110,122 @@ function SayThisCard({ mode = "say", dont, say }: { mode?: "say" | "do"; dont: s
 } // end of SayThisCard
 
 type VoiceExample = Extract<Card, { kind: "voicedemo" }>["examples"][number]; // type for one voice demo example
+type FillerKind = "hmm" | "uh" | "um"; // the three filler sounds we can synthesise
+type DemoStep = { kind: "say"; text: string } | { kind: "pause" } | { kind: "filler"; filler: FillerKind }; // one step in a voice demo
+
+function parseDemoSteps(text: string): DemoStep[] { // split demo text into speech, pause, and filler steps
+  const tokens = text.split(/(\s*\|\s*|\{hmm\}|\{uh\}|\{um\})/g); // break text on pauses and filler tokens
+  const steps: DemoStep[] = []; // list of steps in speaking order
+  for (const token of tokens) { // check each piece one by one
+    if (!token) continue; // skip empty strings from split
+    if (/^\s*\|\s*$/.test(token)) steps.push({ kind: "pause" }); // pipe means a 600 ms pause
+    else if (token === "{hmm}") steps.push({ kind: "filler", filler: "hmm" }); // hmm filler token
+    else if (token === "{uh}") steps.push({ kind: "filler", filler: "uh" }); // uh filler token
+    else if (token === "{um}") steps.push({ kind: "filler", filler: "um" }); // um filler token
+    else if (token.trim()) steps.push({ kind: "say", text: token.trim() }); // normal words to speak
+  }
+  return steps; // return all steps in order
+} // end of parseDemoSteps
+
+function playTone( // synthesises one hum ("hmm") or schwa ("uh") sound with Web Audio
+  kind: "hmm" | "uh", // which sound to make
+  ctx: AudioContext, // active Web Audio context
+  speed: number, // example rate so fast demos get shorter fillers
+  oscs: OscillatorNode[], // list to track oscillators for cleanup
+  timers: number[], // list to track timers for cleanup
+): Promise<void> { // resolves when the sound finishes
+  return new Promise((resolve) => { // wrap audio timing in a Promise
+    if (ctx.state === "closed") { resolve(); return; } // stop if context was closed
+    const rate = Math.max(0.5, speed || 1); // guard against zero or tiny rate
+    const dur = (kind === "hmm" ? 0.7 : 0.4) / rate; // hmm ~0.7 s, uh ~0.4 s
+    const now = ctx.currentTime; // current audio clock time
+    const osc = ctx.createOscillator(); // main voice-like sawtooth wave
+    osc.type = "sawtooth"; // rich harmonics like vocal cords
+    const env = ctx.createGain(); // volume envelope node
+    env.gain.setValueAtTime(0.0001, now); // start silent
+    env.gain.linearRampToValueAtTime(0.25, now + Math.min(0.05, dur * 0.2)); // fast fade-in to 0.25
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur); // slow fade-out to silence
+    env.connect(ctx.destination); // send sound to speakers
+    oscs.push(osc); // remember oscillator so stopSpeech can halt it
+    if (kind === "hmm") { // closed-mouth hum: 130 Hz down to 105 Hz with light vibrato
+      osc.frequency.setValueAtTime(130, now); // start pitch
+      osc.frequency.linearRampToValueAtTime(105, now + dur); // gentle downward glide
+      const lfo = ctx.createOscillator(); // slow wave for light vibrato
+      const lfoGain = ctx.createGain(); // how strong the vibrato is
+      lfo.frequency.setValueAtTime(5.5, now); // natural vibrato speed
+      lfoGain.gain.setValueAtTime(3, now); // subtle 3 Hz wobble
+      lfo.connect(lfoGain); // wire LFO into its depth control
+      lfoGain.connect(osc.frequency); // modulate main pitch
+      lfo.start(now); // start vibrato
+      lfo.stop(now + dur); // stop vibrato with main sound
+      oscs.push(lfo); // track LFO for cleanup
+      const lp = ctx.createBiquadFilter(); // lowpass removes harsh buzz
+      lp.type = "lowpass"; // lowpass filter mode
+      lp.frequency.setValueAtTime(900, now); // cutoff near 900 Hz
+      const bp = ctx.createBiquadFilter(); // bandpass shapes the closed-mouth hum
+      bp.type = "bandpass"; // bandpass filter mode
+      bp.frequency.setValueAtTime(280, now); // center near 280 Hz
+      bp.Q.setValueAtTime(2, now); // gentle resonance
+      osc.connect(lp); // sawtooth into lowpass
+      lp.connect(bp); // lowpass into bandpass
+      bp.connect(env); // bandpass into volume envelope
+    } else { // open "uh" (schwa): 120 Hz through two bandpass filters (500 Hz and 1500 Hz)
+      osc.frequency.setValueAtTime(120, now); // steady pitch near 120 Hz
+      const bp1 = ctx.createBiquadFilter(); // first vowel formant
+      bp1.type = "bandpass"; // bandpass filter mode
+      bp1.frequency.setValueAtTime(500, now); // center near 500 Hz
+      bp1.Q.setValueAtTime(4, now); // vowel-like width
+      const bp2 = ctx.createBiquadFilter(); // second vowel formant
+      bp2.type = "bandpass"; // bandpass filter mode
+      bp2.frequency.setValueAtTime(1500, now); // center near 1500 Hz
+      bp2.Q.setValueAtTime(5, now); // vowel-like width
+      osc.connect(bp1); // send to first formant
+      osc.connect(bp2); // send to second formant in parallel
+      bp1.connect(env); // mix first formant into envelope
+      bp2.connect(env); // mix second formant into envelope
+    }
+    osc.start(now); // start playing the sound
+    osc.stop(now + dur); // schedule clean stop
+    const id = window.setTimeout(resolve, dur * 1000); // resolve when sound finishes
+    timers.push(id); // track timer so stopSpeech can cancel it
+  });
+} // end of playTone
+
+async function playFiller( // plays "hmm", "uh", or "um" (uh + hmm) and resolves when done
+  kind: FillerKind, // which filler token to play
+  ctx: AudioContext, // active Web Audio context
+  speed: number, // example rate
+  oscs: OscillatorNode[], // oscillator list for cleanup
+  timers: number[], // timer list for cleanup
+): Promise<void> { // resolves when the filler ends
+  if (kind === "um") { // "um" is "uh" followed straight away by "hmm"
+    await playTone("uh", ctx, speed, oscs, timers); // play the open "uh" first
+    await playTone("hmm", ctx, speed, oscs, timers); // then close into "hmm"
+    return; // finished both parts
+  }
+  await playTone(kind, ctx, speed, oscs, timers); // play single "hmm" or "uh"
+} // end of playFiller
 
 function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExample[] }) { // interactive voice demo card
   const [active, setActive] = useState<"wrong" | "right" | null>(null); // which avatar is speaking right now
   const [done, setDone] = useState<Record<string, boolean>>({}); // remembers which examples finished speaking
-  const timerRef = useRef<number | null>(null); // holds the pause timer between speech parts
+  const timersRef = useRef<number[]>([]); // holds active pause and audio timers
+  const oscsRef = useRef<OscillatorNode[]>([]); // holds active Web Audio oscillators
+  const ctxRef = useRef<AudioContext | null>(null); // holds the current AudioContext
   const runIdRef = useRef(0); // tracks the current speech run so old callbacks stop
   const supported = typeof window !== "undefined" && "speechSynthesis" in window; // check if browser can speak
 
-  const stopSpeech = () => { // stops any active speech and timers
+  const stopSpeech = () => { // stops any active speech, timers, oscillators, and AudioContext
     runIdRef.current += 1; // invalidate any older speech callbacks
-    if (timerRef.current !== null) { // check if a pause timer is waiting
-      window.clearTimeout(timerRef.current); // cancel the waiting timer
-      timerRef.current = null; // clear the timer reference
+    for (const id of timersRef.current) window.clearTimeout(id); // clear every waiting timer
+    timersRef.current = []; // reset timer list
+    for (const osc of oscsRef.current) { // stop every running oscillator
+      try { osc.stop(); } catch { /* ignore if already stopped */ } // safe stop
+    }
+    oscsRef.current = []; // reset oscillator list
+    if (ctxRef.current) { // close AudioContext if open
+      try { void ctxRef.current.close(); } catch { /* ignore close errors */ } // release audio hardware
+      ctxRef.current = null; // clear context reference
     }
     if (supported) { // only call speechSynthesis if the browser supports it
       window.speechSynthesis.cancel(); // stop any queued or playing speech
@@ -130,7 +233,7 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
     setActive(null); // clear the active avatar state
   }; // end of stopSpeech
 
-  useEffect(() => () => stopSpeech(), []); // stop speech when leaving this card
+  useEffect(() => () => stopSpeech(), []); // stop everything when leaving this card
 
   const handleTap = (ex: VoiceExample) => { // runs when the user taps an avatar
     if (active === ex.label) { // did the user tap the already-speaking avatar?
@@ -140,38 +243,50 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
     stopSpeech(); // stop any other speech first
     const myRun = ++runIdRef.current; // create a new id for this speech run
     setActive(ex.label); // mark this avatar as active
-    if (!supported) { // if speechSynthesis is missing in this browser
-      setDone((prev) => ({ ...prev, [ex.label]: true })); // still mark as done so tip and bubble show
-      return; // skip speaking
-    }
-    const parts = ex.text.split(" | "); // split text on " | " to create real pauses
-    const speakPart = (i: number) => { // speaks one part at a time
-      if (runIdRef.current !== myRun) return; // stop if this run was cancelled
-      if (i >= parts.length) { // all parts finished
-        setActive(null); // stop bouncing
-        setDone((prev) => ({ ...prev, [ex.label]: true })); // show the tip line
-        return; // finish
+    const AudioCtx = typeof window !== "undefined" // look up AudioContext inside tap handler
+      ? (window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) // standard or webkit fallback
+      : undefined; // no window in SSR
+    if (AudioCtx) { // create AudioContext if browser supports Web Audio
+      try {
+        ctxRef.current = new AudioCtx(); // create fresh context on user tap
+        if (ctxRef.current.state === "suspended") void ctxRef.current.resume(); // wake context if needed
+      } catch {
+        ctxRef.current = null; // skip audio if creation fails
       }
-      const utter = new SpeechSynthesisUtterance(parts[i]); // create browser speech object
+    }
+    const steps = parseDemoSteps(ex.text); // split text into speech, pause, and filler steps
+    const finish = () => { // clean up state once all steps finish
+      if (runIdRef.current !== myRun) return; // stop if cancelled
+      setActive(null); // stop bouncing
+      setDone((prev) => ({ ...prev, [ex.label]: true })); // show the tip line
+    }; // end of finish
+    const runStep = (i: number) => { // runs one step at a time in order
+      if (runIdRef.current !== myRun) return; // stop if this run was cancelled
+      if (i >= steps.length) { finish(); return; } // all steps finished
+      const step = steps[i]; // current step to play
+      if (step.kind === "pause") { // 600 ms pause between phrases
+        const id = window.setTimeout(() => runStep(i + 1), 600); // wait 600 ms then continue
+        timersRef.current.push(id); // track timer for cleanup
+        return; // wait for timer
+      }
+      if (step.kind === "filler") { // synthesised filler sound
+        if (!ctxRef.current) { runStep(i + 1); return; } // skip filler if AudioContext is missing
+        void playFiller(step.filler, ctxRef.current, ex.rate, oscsRef.current, timersRef.current).then(() => runStep(i + 1)); // play filler then continue
+        return; // wait for filler Promise
+      }
+      if (!supported) { runStep(i + 1); return; } // skip speech if speechSynthesis is missing
+      const utter = new SpeechSynthesisUtterance(step.text); // create browser speech object
       utter.rate = ex.rate; // set speaking speed
       utter.pitch = ex.pitch; // set voice pitch
-      utter.onend = () => { // runs when this part finishes speaking
-        if (runIdRef.current !== myRun) return; // stop if cancelled
-        if (i + 1 < parts.length) { // more parts left to speak
-          timerRef.current = window.setTimeout(() => speakPart(i + 1), 600); // wait 600 ms then speak next part
-        } else { // this was the last part
-          setActive(null); // stop bouncing
-          setDone((prev) => ({ ...prev, [ex.label]: true })); // show the tip line
-        }
-      }; // end of onend
-      utter.onerror = () => { // handle speech errors cleanly
-        if (runIdRef.current !== myRun) return; // stop if cancelled
-        setActive(null); // stop bouncing
-        setDone((prev) => ({ ...prev, [ex.label]: true })); // show the tip line
-      }; // end of onerror
+      utter.onend = () => runStep(i + 1); // move to next step when finished
+      utter.onerror = () => runStep(i + 1); // continue even if speech errors
       window.speechSynthesis.speak(utter); // start speaking this part
-    }; // end of speakPart
-    speakPart(0); // start with the first part
+    }; // end of runStep
+    if (!supported && !ctxRef.current) { // neither speech nor Web Audio available
+      setDone((prev) => ({ ...prev, [ex.label]: true })); // still show bubble and tip
+      return; // exit early
+    }
+    runStep(0); // start with the first step
   }; // end of handleTap
 
   return ( // render the title and avatar buttons
@@ -183,7 +298,11 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
           const isWrong = ex.label === "wrong"; // true for the wrong example
           const isActive = active === ex.label; // true while this avatar is speaking
           const showBubble = isActive || done[ex.label]; // show bubble while speaking or after
-          const bubbleText = ex.text.replace(/ \| /g, " ⏸ "); // show pauses as ⏸ in the bubble
+          const bubbleText = ex.text // format text for the speech bubble
+            .replace(/ \| /g, " ⏸ ") // show pauses as ⏸
+            .replace(/\{hmm\}/g, "hmm…") // show {hmm} as hmm…
+            .replace(/\{uh\}/g, "uh…") // show {uh} as uh…
+            .replace(/\{um\}/g, "um…"); // show {um} as um…
           return ( // one avatar column
             <div key={ex.label} className="flex flex-col items-center"> {/* center avatar and text */}
               <motion.button // tappable avatar button
@@ -198,7 +317,7 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
               </motion.button>
               {showBubble && ( // speech bubble shown after tapping
                 <div className="mt-2 w-full rounded-xl bg-white p-2.5 text-xs font-normal text-slate-800 shadow"> {/* white speech bubble */}
-                  {bubbleText} {/* spoken text with ⏸ markers */}
+                  {bubbleText} {/* spoken text with ⏸ and filler markers */}
                 </div>
               )}
               {done[ex.label] && ( // tip shown after speaking finishes

@@ -75,7 +75,7 @@ export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard les
         kind: "voicedemo", // voice demo card type
         title: "Hear the 3 Ps in action", // short title for the demo
         examples: [ // wrong vs right voice examples
-          { label: "wrong", text: "Um, so like, I don't know what you are doing, uh, but, like, we should just, you know, start", rate: 1.6, pitch: 1.2, tip: "Too fast, no pauses, filler words (um, uh, like)" }, // wrong example
+          { label: "wrong", text: "{um} so like, I don't know what you are doing, {uh} but, like, we should just, you know, start", rate: 1.6, pitch: 1.2, tip: "Too fast, no pauses, filler words (um, uh, like)" }, // wrong example
           { label: "right", text: "I know what you are doing. | Let's start with the plan. | First, the budget.", rate: 0.9, pitch: 1.0, tip: "Slow pace, clear pauses, steady pitch" }, // right example
         ], // end of examples
       }, // end of voicedemo card
@@ -206,7 +206,7 @@ export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard les
         kind: "voicedemo", // voice demo card type
         title: "Hear the difference", // short title for the demo
         examples: [ // wrong vs right voice examples
-          { label: "wrong", text: "Uhh, umm, I don't know...", rate: 0.8, pitch: 1.0, tip: "Panic and fillers" }, // wrong example
+          { label: "wrong", text: "{hmm} {uh} I don't know...", rate: 0.8, pitch: 1.0, tip: "Panic and fillers" }, // wrong example
           { label: "right", text: "Let me think. | There are two types. | First, the main one.", rate: 0.9, pitch: 1.0, tip: "Pause first, then give 3 clear points" }, // right example
         ], // end of examples
       }, // end of voicedemo card
@@ -260,7 +260,7 @@ export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard les
         kind: "voicedemo", // voice demo card type
         title: "Hear the difference", // short title for the demo
         examples: [ // wrong vs right voice examples
-          { label: "wrong", text: "So, um, like, you know, we should, uh, like, maybe start", rate: 1.3, pitch: 1.1, tip: "Fillers fill every gap" }, // wrong example
+          { label: "wrong", text: "So, {um} like, you know, we should, {uh} like, maybe start", rate: 1.3, pitch: 1.1, tip: "Fillers fill every gap" }, // wrong example
           { label: "right", text: "We should... | start now.", rate: 0.9, pitch: 1.0, tip: "A silent pause instead of a filler" }, // right example
         ], // end of examples
       }, // end of voicedemo card
@@ -306,7 +306,7 @@ export const flashLessons: FlashLesson[] = [ // the list of all 18 flashcard les
         kind: "voicedemo", // voice demo card type
         title: "Hear the difference", // short title for the demo
         examples: [ // wrong vs right voice examples
-          { label: "wrong", text: "Um, I do many things, so, yeah...", rate: 1.1, pitch: 0.7, tip: "Mumbled, flat, and no ask" }, // wrong example
+          { label: "wrong", text: "{hmm} I do many things, so, yeah...", rate: 1.1, pitch: 0.7, tip: "Mumbled, flat, and no ask" }, // wrong example
           { label: "right", text: "I'm Anjali, a developer. | I build learning apps that help students speak with confidence. | Can I show you a demo?", rate: 0.95, pitch: 1.1, tip: "Clear who, what, and ask" }, // right example
         ], // end of examples
       }, // end of voicedemo card

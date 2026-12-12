@@ -143,13 +143,13 @@ function playTone( // synthesises one hum ("hmm") or schwa ("uh") sound with Web
     osc.type = "sawtooth"; // rich harmonics like vocal cords
     const env = ctx.createGain(); // volume envelope node
     env.gain.setValueAtTime(0.0001, now); // start silent
-    env.gain.linearRampToValueAtTime(0.25, now + Math.min(0.05, dur * 0.2)); // fast fade-in to 0.25
+    env.gain.linearRampToValueAtTime(0.6, now + Math.min(0.05, dur * 0.2)); // fast fade-in to louder 0.6 fallback gain
     env.gain.exponentialRampToValueAtTime(0.0001, now + dur); // slow fade-out to silence
     env.connect(ctx.destination); // send sound to speakers
     oscs.push(osc); // remember oscillator so stopSpeech can halt it
-    if (kind === "hmm") { // closed-mouth hum: 130 Hz down to 105 Hz with light vibrato
-      osc.frequency.setValueAtTime(130, now); // start pitch
-      osc.frequency.linearRampToValueAtTime(105, now + dur); // gentle downward glide
+    if (kind === "hmm") { // closed-mouth hum: 170 Hz down to 140 Hz with light vibrato
+      osc.frequency.setValueAtTime(170, now); // higher start pitch for fallback hum
+      osc.frequency.linearRampToValueAtTime(140, now + dur); // gentle downward glide
       const lfo = ctx.createOscillator(); // slow wave for light vibrato
       const lfoGain = ctx.createGain(); // how strong the vibrato is
       lfo.frequency.setValueAtTime(5.5, now); // natural vibrato speed
@@ -169,8 +169,8 @@ function playTone( // synthesises one hum ("hmm") or schwa ("uh") sound with Web
       osc.connect(lp); // sawtooth into lowpass
       lp.connect(bp); // lowpass into bandpass
       bp.connect(env); // bandpass into volume envelope
-    } else { // open "uh" (schwa): 120 Hz through two bandpass filters (500 Hz and 1500 Hz)
-      osc.frequency.setValueAtTime(120, now); // steady pitch near 120 Hz
+    } else { // open "uh" (schwa): 190 Hz through two bandpass filters (500 Hz and 1500 Hz)
+      osc.frequency.setValueAtTime(190, now); // higher fallback pitch near 190 Hz
       const bp1 = ctx.createBiquadFilter(); // first vowel formant
       bp1.type = "bandpass"; // bandpass filter mode
       bp1.frequency.setValueAtTime(500, now); // center near 500 Hz
@@ -212,11 +212,17 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
   const timersRef = useRef<number[]>([]); // holds active pause and audio timers
   const oscsRef = useRef<OscillatorNode[]>([]); // holds active Web Audio oscillators
   const ctxRef = useRef<AudioContext | null>(null); // holds the current AudioContext
+  const audioRef = useRef<HTMLAudioElement | null>(null); // holds the current filler Audio element
   const runIdRef = useRef(0); // tracks the current speech run so old callbacks stop
   const supported = typeof window !== "undefined" && "speechSynthesis" in window; // check if browser can speak
 
-  const stopSpeech = () => { // stops any active speech, timers, oscillators, and AudioContext
+  const stopSpeech = () => { // stops any active speech, Audio, timers, oscillators, and AudioContext
     runIdRef.current += 1; // invalidate any older speech callbacks
+    if (audioRef.current) { // stop any playing filler recording
+      audioRef.current.pause(); // pause the audio element
+      audioRef.current.currentTime = 0; // rewind to start
+      audioRef.current = null; // clear the audio reference
+    }
     for (const id of timersRef.current) window.clearTimeout(id); // clear every waiting timer
     timersRef.current = []; // reset timer list
     for (const osc of oscsRef.current) { // stop every running oscillator
@@ -269,15 +275,37 @@ function VoiceDemoCard({ title, examples }: { title: string; examples: VoiceExam
         timersRef.current.push(id); // track timer for cleanup
         return; // wait for timer
       }
-      if (step.kind === "filler") { // synthesised filler sound
-        if (!ctxRef.current) { runStep(i + 1); return; } // skip filler if AudioContext is missing
-        void playFiller(step.filler, ctxRef.current, ex.rate, oscsRef.current, timersRef.current).then(() => runStep(i + 1)); // play filler then continue
+      if (step.kind === "filler") { // play recorded filler, or fall back to synthesis
+        const playRecording = () => new Promise<void>((resolve) => { // wrap Audio playback in a Promise
+          const audio = new Audio(`/audio/fillers/${step.filler}.mp4`); // load the recorded filler clip
+          audio.volume = 1.0; // keep filler at full volume
+          audioRef.current = audio; // remember so stopSpeech can stop it
+          const fallback = () => { // use synthesised sound if the file fails to load
+            if (runIdRef.current !== myRun) { resolve(); return; } // skip if cancelled
+            if (!ctxRef.current) { resolve(); return; } // skip if Web Audio is unavailable
+            void playFiller(step.filler, ctxRef.current, ex.rate, oscsRef.current, timersRef.current).then(resolve); // play fallback tone
+          }; // end of fallback
+          audio.addEventListener("ended", () => { // resolve when recording finishes
+            if (audioRef.current === audio) audioRef.current = null; // clear reference
+            resolve(); // move on to next step
+          }, { once: true }); // run listener only once
+          audio.addEventListener("error", () => { // fall back on load or decode error
+            if (audioRef.current === audio) audioRef.current = null; // clear reference
+            fallback(); // play synthesised fallback
+          }, { once: true }); // run listener only once
+          void audio.play().catch(() => { // handle autoplay or play rejection
+            if (audioRef.current === audio) audioRef.current = null; // clear reference
+            fallback(); // play synthesised fallback
+          }); // start playing recording
+        }); // end of playRecording
+        void playRecording().then(() => runStep(i + 1)); // play filler then continue
         return; // wait for filler Promise
       }
       if (!supported) { runStep(i + 1); return; } // skip speech if speechSynthesis is missing
       const utter = new SpeechSynthesisUtterance(step.text); // create browser speech object
       utter.rate = ex.rate; // set speaking speed
       utter.pitch = ex.pitch; // set voice pitch
+      utter.volume = 0.8; // keep speech slightly softer so fillers stand out
       utter.onend = () => runStep(i + 1); // move to next step when finished
       utter.onerror = () => runStep(i + 1); // continue even if speech errors
       window.speechSynthesis.speak(utter); // start speaking this part

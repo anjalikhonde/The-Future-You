@@ -6,6 +6,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 // const fetch = require('node-fetch'); // Native fetch is available in Node 18+
 const cors = require('cors');
+const multer = require('multer');
 const { SCORE_WEIGHTS, computeScores } = require('./scoring');
 
 // Always read this service's own .env, regardless of the directory it is started from.
@@ -159,7 +160,15 @@ for (const dir of [tmpDir, uploadsDir, dataDir]) {
 }
 
 // External process configuration (Python/FFmpeg are only needed by the background queue).
-const pythonCommand = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+function resolveDefaultPythonCommand() {
+  if (process.env.PYTHON_BIN) return process.env.PYTHON_BIN;
+  const venvCandidate = process.platform === 'win32'
+    ? path.join(__dirname, '..', 'ai_engine', 'venv', 'Scripts', 'python.exe')
+    : path.join(__dirname, '..', 'ai_engine', 'venv', 'bin', 'python');
+  if (fs.existsSync(venvCandidate)) return venvCandidate;
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+const pythonCommand = resolveDefaultPythonCommand();
 const pythonTimeoutMs = Number(process.env.PYTHON_TIMEOUT_MS) || 15 * 60 * 1000;
 const activeChildren = new Set();
 
@@ -286,31 +295,42 @@ async function processRecording(recording_id, video_path) {
   console.log(`Starting processing for recording: ${recording_id}`);
   const heartbeatIntervalMs = Math.max(5000, Math.floor(workerLeaseMs / 3));
   let leaseLost = false;
+  let activeChildProcess = null;
   const heartbeatTimer = setInterval(async () => {
     const ok = await renewLease(recording_id);
     if (!ok) {
-      leaseLost = true;
-      console.warn(`[${workerId}] Lost lease for recording ${recording_id} during processing.`);
+      const stillOwned = await verifyWorkerOwnership(recording_id);
+      if (!stillOwned) {
+        leaseLost = true;
+        console.warn(`[${workerId}] Lost lease for recording ${recording_id} during processing.`);
+        if (activeChildProcess && !activeChildProcess.killed) {
+          try { activeChildProcess.kill('SIGTERM'); } catch {}
+        }
+      }
     }
   }, heartbeatIntervalMs);
   if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
 
+  let localVideoPath = null;
   try {
-    // 1. Download video from Supabase
-    console.log(`Downloading video from: ${video_path}`);
-    
+    // 1. Download video/audio from Supabase preserving source extension
+    console.log(`Downloading media from: ${video_path}`);
+    const storagePath = normalizeStorageObjectPath(video_path) || String(video_path || '');
+    const rawExt = path.extname(storagePath.split('?')[0] || '').toLowerCase();
+    const safeExt = /^\.[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : '.mp4';
+
     // Create a signed URL for downloading (valid for 60 seconds)
     const { data: signedUrlData, error: signedUrlError } = await supabase
       .storage
       .from('recordings')
-      .createSignedUrl(video_path, 60);
+      .createSignedUrl(storagePath, 60);
 
     if (signedUrlError) {
       throw new Error(`Failed to create signed URL: ${signedUrlError.message}`);
     }
 
     const videoUrl = signedUrlData.signedUrl;
-    const localVideoPath = path.join(tmpDir, `${recording_id}.mp4`);
+    localVideoPath = path.join(tmpDir, `${recording_id}${safeExt}`);
 
     const response = await fetch(videoUrl);
     if (!response.ok) {
@@ -335,6 +355,7 @@ async function processRecording(recording_id, video_path) {
 
     // UPDATED: Using worker_whisper.py
     const pythonProcess = spawnPython([path.join(__dirname, 'worker_whisper.py'), localVideoPath, String(recording_id)]);
+    activeChildProcess = pythonProcess;
 
     let pythonData = '';
     let pythonError = '';
@@ -453,59 +474,62 @@ async function processRecording(recording_id, video_path) {
               // PHASE 2: ADVANCED AI ENGINE (v1.6.5)
               // ==========================================
               let advancedMetrics = null;
-              const transcriptPath = path.join(tmpDir, `${recording_id}_transcript.txt`);
-              
-              try {
-                  console.log("Starting Phase 2 Advanced Analysis...");
-                  
-                  // 1. Save transcript to temp file
-                  fs.writeFileSync(transcriptPath, results.transcript || "");
-                  
-                  // 2. Spawn Advanced Python Engine
-                  const advancedArgs = [
-                      path.join(__dirname, '..', 'ai_engine', 'main.py'),
-                      '--video', localVideoPath,
-                      '--transcript-file', transcriptPath,
-                  ];
-                  if (toneScore != null) {
-                      advancedArgs.push('--sentiment', String(toneScore));
-                  }
-                  const advancedProcess = spawnPython(advancedArgs);
+              if (!leaseLost) {
+                const transcriptPath = path.join(tmpDir, `${recording_id}_transcript.txt`);
+                
+                try {
+                    console.log("Starting Phase 2 Advanced Analysis...");
+                    
+                    // 1. Save transcript to temp file
+                    fs.writeFileSync(transcriptPath, results.transcript || "");
+                    
+                    // 2. Spawn Advanced Python Engine
+                    const advancedArgs = [
+                        path.join(__dirname, '..', 'ai_engine', 'main.py'),
+                        '--video', localVideoPath,
+                        '--transcript-file', transcriptPath,
+                    ];
+                    if (toneScore != null) {
+                        advancedArgs.push('--sentiment', String(toneScore));
+                    }
+                    const advancedProcess = spawnPython(advancedArgs);
+                    activeChildProcess = advancedProcess;
 
-                  let advancedData = '';
-                  let advancedError = '';
+                    let advancedData = '';
+                    let advancedError = '';
 
-                  advancedProcess.stdout.on('data', (data) => { advancedData += data.toString(); });
-                  
-                  // Stream stderr to console for real-time feedback
-                  advancedProcess.stderr.on('data', (data) => { 
-                      const msg = data.toString();
-                      advancedError += msg;
-                      console.error(`[Advanced AI] ${msg.trim()}`); 
-                  });
+                    advancedProcess.stdout.on('data', (data) => { advancedData += data.toString(); });
+                    
+                    // Stream stderr to console for real-time feedback
+                    advancedProcess.stderr.on('data', (data) => { 
+                        const msg = data.toString();
+                        advancedError += msg;
+                        console.error(`[Advanced AI] ${msg.trim()}`); 
+                    });
 
-                  await new Promise((resolve) => {
-                      advancedProcess.on('close', (code) => {
-                          if (code === 0 && advancedData) {
-                              try {
-                                  advancedMetrics = JSON.parse(advancedData);
-                                  console.log("Advanced AI Analysis Complete.");
-                              } catch (e) {
-                                  console.error("Failed to parse Advanced AI output:", e);
-                              }
-                          } else {
-                              console.error("Advanced AI failed:", advancedError);
-                          }
-                          resolve();
-                      });
-                  });
+                    await new Promise((resolve) => {
+                        advancedProcess.on('close', (code) => {
+                            if (code === 0 && advancedData) {
+                                try {
+                                    advancedMetrics = JSON.parse(advancedData);
+                                    console.log("Advanced AI Analysis Complete.");
+                                } catch (e) {
+                                    console.error("Failed to parse Advanced AI output:", e);
+                                }
+                            } else {
+                                console.error("Advanced AI failed:", advancedError);
+                            }
+                            resolve();
+                        });
+                    });
 
-              } catch (advError) {
-                  console.error("Advanced AI Pipeline Error:", advError);
-                  // Non-blocking: we proceed with Phase 1 metrics if this fails
-              } finally {
-                  // Cleanup transcript file
-                  try { if (fs.existsSync(transcriptPath)) fs.unlinkSync(transcriptPath); } catch (e) {}
+                } catch (advError) {
+                    console.error("Advanced AI Pipeline Error:", advError);
+                    // Non-blocking: we proceed with Phase 1 metrics if this fails
+                } finally {
+                    // Cleanup transcript file
+                    try { if (fs.existsSync(transcriptPath)) fs.unlinkSync(transcriptPath); } catch (e) {}
+                }
               }
 
               // Compute canonical 4-metric overall & sub-scores AFTER Phase 2 completes
@@ -538,14 +562,22 @@ async function processRecording(recording_id, video_path) {
                   },
                   pacing: {
                     score: scored.pacingScore,
-                    feedback: scored.wpm < 120 ? "Too slow" : (scored.wpm > 160 ? "Too fast" : "Perfect"),
+                    available: scored.paceVarianceAvailable,
+                    reliable_bucket_count: results.reliable_wpm_bucket_count ?? null,
+                    wpm_std_dev: results.wpm_std_dev ?? null,
+                    feedback: !scored.paceVarianceAvailable
+                      ? "Insufficient observations"
+                      : scored.pacingScore == null
+                      ? "Unavailable"
+                      : (scored.wpm < 120 ? "Too slow" : (scored.wpm > 160 ? "Too fast" : "Perfect")),
                     words_per_minute: scored.wpm,
-                    consistency_penalty: Math.round(scored.consistencyPenalty),
+                    consistency_penalty: scored.consistencyPenalty != null ? Math.round(scored.consistencyPenalty) : null,
                   },
                   sentiment: {
                     score: sentimentLabel,
                     confidence_level: detectedEmotions[0] ? `${detectedEmotions[0].confidence}%` : "Unavailable",
                     structure_score: scored.structureScore,
+                    experimental_coherence_score: scored.experimentalCoherenceScore ?? null,
                     emotions: detectedEmotions,
                   },
                   posture: {
@@ -562,9 +594,11 @@ async function processRecording(recording_id, video_path) {
                       : null,
                   },
                   scoring_model: {
-                    version: 'v2-4metric',
+                    version: 'v2.1-4metric',
                     weights: SCORE_WEIGHTS,
                     phase2_integrated: scored.phase2Integrated,
+                    pace_variance_available: scored.paceVarianceAvailable,
+                    structure_validated: false,
                   },
                   transcript: results.transcript,
                   word_timestamps: results.word_timestamps || [],
@@ -1351,6 +1385,207 @@ app.get('/api/leaderboard/:levelId', async (req, res) => {
   }
 });
 
+// --- RECORDINGS UPLOAD & ANALYSIS SYNC API (Native Android & Authenticated Clients) ---
+const ALLOWED_AUDIO_VIDEO_EXTS = new Set(['.m4a', '.mp4', '.aac', '.wav', '.3gp', '.ogg', '.webm', '.mov']);
+const uploadMiddleware = multer({
+  dest: uploadsDir,
+  limits: { fileSize: 100 * 1024 * 1024 },
+});
+
+function buildRecordingAnalysisPayload(recordingRow, feedbackRow) {
+  if (!feedbackRow) return null;
+  const insights = feedbackRow.key_insights && typeof feedbackRow.key_insights === 'object'
+    ? feedbackRow.key_insights
+    : {};
+  const unavailableMetrics = [];
+  if (feedbackRow.confidence_score == null) unavailableMetrics.push('confidence');
+  if (feedbackRow.clarity_score == null) unavailableMetrics.push('clarity');
+  if (feedbackRow.pace_score == null) unavailableMetrics.push('pace');
+  if (feedbackRow.tone_score == null) unavailableMetrics.push('tone');
+  if (feedbackRow.energy_score == null) unavailableMetrics.push('energy');
+  if (feedbackRow.structure_score == null) unavailableMetrics.push('structure');
+
+  return {
+    overallScore: feedbackRow.overall_score ?? null,
+    clarityScore: feedbackRow.clarity_score ?? null,
+    paceScore: feedbackRow.pace_score ?? null,
+    toneScore: feedbackRow.tone_score ?? null,
+    confidenceScore: feedbackRow.confidence_score ?? null,
+    energyScore: feedbackRow.energy_score ?? null,
+    structureScore: feedbackRow.structure_score ?? null,
+    experimentalCoherenceScore: insights?.sentiment?.experimental_coherence_score ?? null,
+    fillerWordsCount: feedbackRow.filler_words_count ?? 0,
+    stutterCount: feedbackRow.stutter_count ?? 0,
+    wordsPerMinute: insights?.clarity?.wpm ?? insights?.pacing?.words_per_minute ?? 0,
+    transcript: typeof insights?.transcript === 'string' ? insights.transcript : '',
+    strengths: Array.isArray(feedbackRow.strengths) ? feedbackRow.strengths : [],
+    improvements: Array.isArray(feedbackRow.improvements) ? feedbackRow.improvements : [],
+    unavailableMetrics,
+    recordingId: recordingRow.id,
+  };
+}
+
+app.post(
+  '/api/recordings/upload',
+  (req, res, next) => {
+    uploadMiddleware.single('audio')(req, res, (err) => {
+      if (err) {
+        return res.status(400).json({ error: err.message || 'Invalid multipart upload' });
+      }
+      return next();
+    });
+  },
+  async (req, res) => {
+    const uploadedFile = req.file;
+    try {
+      const userId = resolveUserId(req, res, req.body?.userId);
+      if (!userId) return;
+
+      if (!uploadedFile) {
+        return res.status(400).json({ error: 'audio file field is required' });
+      }
+
+      const rawExt = path.extname(uploadedFile.originalname || '').toLowerCase();
+      const ext = ALLOWED_AUDIO_VIDEO_EXTS.has(rawExt) ? rawExt : '.m4a';
+      const storagePath = `${userId}/${Date.now()}-${path.basename(uploadedFile.filename)}${ext}`;
+      const fileBuffer = fs.readFileSync(uploadedFile.path);
+
+      const { error: uploadError } = await supabase.storage
+        .from('recordings')
+        .upload(storagePath, fileBuffer, {
+          contentType: uploadedFile.mimetype || 'audio/mp4',
+          upsert: false,
+        });
+
+      if (uploadError) {
+        console.error('[API/RECORDINGS UPLOAD STORAGE ERROR]:', uploadError.message);
+        return res.status(502).json({ error: `Storage upload failed: ${uploadError.message}` });
+      }
+
+      const parsedDuration = Math.max(0, Math.round(Number(req.body?.durationSeconds) || 0));
+      const cleanPrompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 500) : '';
+      const cleanTitle = typeof req.body?.title === 'string' && req.body.title.trim()
+        ? req.body.title.trim().slice(0, 120)
+        : (cleanPrompt ? cleanPrompt.slice(0, 80) : `Mobile Reflection ${new Date().toISOString().slice(0, 10)}`);
+
+      const { data: inserted, error: insertError } = await supabase
+        .from('recordings')
+        .insert({
+          user_id: userId,
+          title: cleanTitle,
+          video_url: storagePath,
+          duration_seconds: parsedDuration,
+          file_size_bytes: uploadedFile.size || fileBuffer.length,
+          status: 'uploaded',
+          metadata: {
+            source: 'android',
+            prompt: cleanPrompt || null,
+            prompt_category: typeof req.body?.promptCategory === 'string' ? req.body.promptCategory.trim() : 'general',
+            client_recording_id: typeof req.body?.clientRecordingId === 'string' ? req.body.clientRecordingId.trim() : null,
+            mime_type: uploadedFile.mimetype || 'audio/mp4',
+          },
+        })
+        .select('id, status, title, video_url, duration_seconds, created_at')
+        .single();
+
+      if (insertError) {
+        console.error('[API/RECORDINGS UPLOAD DB ERROR]:', insertError.message);
+        return res.status(500).json({ error: `Failed to create recording job: ${insertError.message}` });
+      }
+
+      return res.status(201).json({
+        recording: {
+          id: inserted.id,
+          status: inserted.status,
+          title: inserted.title,
+          storagePath: inserted.video_url,
+          durationSeconds: inserted.duration_seconds ?? parsedDuration,
+          createdAt: inserted.created_at,
+        },
+      });
+    } catch (error) {
+      console.error('[API/RECORDINGS UPLOAD ERROR]:', error);
+      return res.status(500).json({ error: error.message || 'Internal Server Error' });
+    } finally {
+      if (uploadedFile?.path && fs.existsSync(uploadedFile.path)) {
+        try { fs.unlinkSync(uploadedFile.path); } catch {}
+      }
+    }
+  }
+);
+
+app.get('/api/recordings', async (req, res) => {
+  try {
+    const userId = resolveUserId(req, res, req.query.userId);
+    if (!userId) return;
+
+    const { data, error } = await supabase
+      .from('recordings')
+      .select('id, title, status, duration_seconds, created_at, updated_at, metadata, feedback (*)')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(30);
+
+    if (error) throw error;
+
+    const items = (data || []).map((row) => {
+      const fb = Array.isArray(row.feedback) ? row.feedback[0] || null : row.feedback || null;
+      return {
+        id: row.id,
+        title: row.title,
+        status: row.status,
+        durationSeconds: row.duration_seconds ?? 0,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        analysis: buildRecordingAnalysisPayload(row, fb),
+      };
+    });
+
+    return res.json({ recordings: items });
+  } catch (error) {
+    console.error('[API/RECORDINGS LIST ERROR]:', error);
+    return res.status(500).json({ error: error.message || 'Internal Server Error' });
+  }
+});
+
+app.get('/api/recordings/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { data: rec, error: recError } = await supabase
+      .from('recordings')
+      .select('id, user_id, title, status, duration_seconds, created_at, updated_at, metadata')
+      .eq('id', id)
+      .eq('user_id', req.user.id)
+      .maybeSingle();
+
+    if (recError) throw recError;
+    if (!rec) {
+      return res.status(404).json({ error: 'Recording not found' });
+    }
+
+    const { data: fb, error: fbError } = await supabase
+      .from('feedback')
+      .select('*')
+      .eq('recording_id', rec.id)
+      .maybeSingle();
+
+    if (fbError) throw fbError;
+
+    return res.json({
+      id: rec.id,
+      title: rec.title,
+      status: rec.status,
+      durationSeconds: rec.duration_seconds ?? 0,
+      createdAt: rec.created_at,
+      updatedAt: rec.updated_at,
+      analysis: buildRecordingAnalysisPayload(rec, fb),
+    });
+  } catch (error) {
+    console.error('[API/RECORDINGS GET ERROR]:', error);
+    return res.status(500).json({ error: error.message || 'Internal Server Error' });
+  }
+});
+
 // --- HABITS API ENDPOINTS ---
 app.get('/api/habits', async (req, res) => {
   try {
@@ -1754,4 +1989,7 @@ module.exports = {
   finalizeRecordingFailure,
   cleanupExpiredStorageVideos,
   normalizeStorageObjectPath,
+  processRecording,
+  shutdown,
+  setActiveJobIdForTest: (id) => { activeJobId = id; },
 };

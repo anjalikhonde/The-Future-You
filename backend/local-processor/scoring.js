@@ -35,20 +35,23 @@ function deriveFeedbackHighlights({ clarityScore, pacingScore, wpm, fillerCount,
   const strengths = [];
   const improvements = [];
 
-  if (clarityScore >= 80) strengths.push(`Clear vocal delivery (${wpm} WPM, ${fillerCount} fillers)`);
+  if (clarityScore != null && clarityScore >= 80) strengths.push(`Clear vocal delivery (${wpm} WPM, ${fillerCount} fillers)`);
   else if (fillerCount > 4) improvements.push(`Reduce filler words (${fillerCount} detected) by pausing silently between thoughts`);
 
-  if (pacingScore >= 80) strengths.push(`Well-balanced speaking pace at ${wpm} WPM`);
+  if (pacingScore != null && pacingScore >= 80) strengths.push(`Well-balanced speaking pace at ${wpm} WPM`);
   else if (wpm > 170) improvements.push(`Slow down slightly from ${wpm} WPM toward the 130-160 WPM conversational target`);
   else if (wpm > 0 && wpm < 115) improvements.push(`Pick up your pace slightly from ${wpm} WPM to keep momentum steady`);
+  else if (clarityScore == null) improvements.push('No clear speech detected—check microphone input and speak near the mic');
 
   if (postureAvailable && confidenceScore != null) {
     if (confidenceScore >= 80) strengths.push('Strong posture alignment and camera presence');
     else if (confidenceScore < 65) improvements.push('Center yourself in frame and keep shoulders level for stronger presence');
   }
 
-  if (energyScore >= 75) strengths.push('Engaging vocal energy and volume control');
-  else if (energyScore < 55) improvements.push('Project your voice slightly more to improve vocal energy');
+  if (energyScore != null) {
+    if (energyScore >= 75) strengths.push('Engaging vocal energy and volume control');
+    else if (energyScore < 55) improvements.push('Project your voice slightly more to improve vocal energy');
+  }
 
   if (structureScore != null) {
     if (structureScore >= 80) strengths.push('Coherent flow between ideas');
@@ -70,14 +73,31 @@ function computeScores(results, options = {}) {
   const wpm = wordList.length > 0 ? Math.round(effectiveWords / (duration / 60)) : 0;
 
   const durationMin = Math.max(duration / 60, 0.01);
+  const hasSpeech = wordList.length > 0;
   const dfm = fillerCount / durationMin;
-  const fluencyScore = wordList.length > 0 ? clampScore(100 * Math.exp(-0.15 * Math.max(0, dfm - 1))) : 0;
+  const fluencyScore = hasSpeech ? clampScore(100 * Math.exp(-0.15 * Math.max(0, dfm - 1))) : null;
 
-  const rawPacingScore = wordList.length > 0 ? 100 * Math.exp(-Math.pow(wpm - 145, 2) / (2 * Math.pow(50, 2))) : 0;
-  let consistencyPenalty = Number(results?.wpm_std_dev) || 0;
-  if (wpm >= 130 && wpm <= 170) consistencyPenalty = 0;
-  const pacingScore = wordList.length > 0 ? Math.max(0, Math.round(rawPacingScore - consistencyPenalty)) : 0;
-  const clarityScore = Math.round((fluencyScore + pacingScore) / 2);
+  const rawPacingScore = hasSpeech ? 100 * Math.exp(-Math.pow(wpm - 145, 2) / (2 * Math.pow(50, 2))) : 0;
+  const hasPaceVariance =
+    hasSpeech &&
+    results?.wpm_std_dev !== null &&
+    results?.wpm_std_dev !== undefined &&
+    Number.isFinite(Number(results.wpm_std_dev)) &&
+    results?.pace_variance_available !== false;
+
+  let consistencyPenalty = null;
+  let pacingScore = null;
+  if (hasPaceVariance) {
+    consistencyPenalty = Number(results.wpm_std_dev);
+    if (wpm >= 130 && wpm <= 170) consistencyPenalty = 0;
+    pacingScore = Math.max(0, Math.round(rawPacingScore - consistencyPenalty));
+  }
+
+  // When pace variance is unavailable (< 2 reliable buckets), keep clarity grounded on measured fluency
+  // rather than averaging with null->0 or fabricating zero consistency penalty.
+  const clarityScore = hasSpeech
+    ? (pacingScore != null ? Math.round((fluencyScore + pacingScore) / 2) : fluencyScore)
+    : null;
 
   // Phase 1 posture (only trust when posture_available is not explicitly false and score is numeric)
   const hasPhase1Posture =
@@ -134,9 +154,11 @@ function computeScores(results, options = {}) {
     typeof options.toneScore === 'number' && Number.isFinite(options.toneScore)
       ? clampScore(options.toneScore)
       : null;
-  const energyScore = calculateEnergyScore(results?.average_rms);
+  const hasAudioSignal = typeof results?.average_rms === 'number' && Number.isFinite(results.average_rms) && results.average_rms > 0;
+  const energyScore = hasAudioSignal ? calculateEnergyScore(results.average_rms) : null;
 
-  // Coherence / structure score: require real >=2-sentence Phase 2 output without errors or notes.
+  // Experimental sentence-similarity signal (adjacent cosine via all-MiniLM-L6-v2).
+  // Retained strictly as an experimental coherence metric, NOT reported as a validated structure score.
   const hasRealCoherence =
     adv?.coherence &&
     !adv.coherence.error &&
@@ -147,13 +169,16 @@ function computeScores(results, options = {}) {
     Array.isArray(adv.coherence.coherence_timeline) &&
     adv.coherence.coherence_timeline.length > 0;
 
-  let structureScore = null;
+  let experimentalCoherenceScore = null;
   if (hasRealCoherence) {
     const rawFlow = adv.coherence.flow_score;
-    structureScore = clampScore(rawFlow <= 1 ? rawFlow * 100 : rawFlow);
-  } else if (typeof options.phase1StructureScore === 'number' && Number.isFinite(options.phase1StructureScore)) {
-    structureScore = clampScore(options.phase1StructureScore);
+    experimentalCoherenceScore = clampScore(rawFlow <= 1 ? rawFlow * 100 : rawFlow);
   }
+
+  const structureScore =
+    typeof options.validatedStructureScore === 'number' && Number.isFinite(options.validatedStructureScore)
+      ? clampScore(options.validatedStructureScore)
+      : null;
 
   // Canonical 4-metric weighted overall score; re-normalize weights across genuinely measured components.
   const activeComponents = [
@@ -166,7 +191,7 @@ function computeScores(results, options = {}) {
   const totalWeight = activeComponents.reduce((sum, item) => sum + item.weight, 0);
   const overallScore = totalWeight > 0
     ? clampScore(activeComponents.reduce((sum, item) => sum + item.score * item.weight, 0) / totalWeight)
-    : 0;
+    : null;
 
   const { strengths, improvements } = deriveFeedbackHighlights({
     clarityScore,
@@ -183,12 +208,14 @@ function computeScores(results, options = {}) {
     wpm,
     fluencyScore,
     pacingScore,
+    paceVarianceAvailable: hasPaceVariance,
     consistencyPenalty,
     clarityScore,
     confidenceScore,
     toneScore,
     energyScore,
     structureScore,
+    experimentalCoherenceScore,
     overallScore,
     alignmentScore,
     centeringScore,

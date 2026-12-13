@@ -8,12 +8,15 @@ const { calculateEnergyScore, computeScores } = await import('../scoring.js');
 const { default: serverModule } = await import('../server.js');
 const {
   claimNextJob,
+  recoverExpiredLeases,
   renewLease,
   completeRecordingWithOwnership,
   finalizeRecordingFailure,
   cleanupExpiredStorageVideos,
   getWorkerId,
   normalizeStorageObjectPath,
+  shutdown,
+  setActiveJobIdForTest,
   setSupabaseClient,
 } = serverModule;
 
@@ -90,6 +93,89 @@ describe('AI scoring calibration & real-shaped Phase 2 contracts', () => {
     expect(scored.phase2Integrated).toBe(false);
   });
 
+  it('preserves raw flow scale honestly for cohesive vs unrelated coherence outputs and rejects single-sentence notes', () => {
+    const base = {
+      duration: 20,
+      transcript: 'First sentence. Second sentence. Third sentence.',
+      filler_count: 0,
+      posture_available: false,
+      average_rms: 2500,
+      wpm_std_dev: 3,
+    };
+
+    const cohesive = computeScores(base, {
+      toneScore: 70,
+      advancedMetrics: {
+        coherence: { flow_score: 0.3356, coherence_timeline: [0.3701, 0.3011], sentence_count: 3 },
+      },
+    });
+    const unrelated = computeScores(base, {
+      toneScore: 70,
+      advancedMetrics: {
+        coherence: { flow_score: 0.0692, coherence_timeline: [0.0662, 0.0722], sentence_count: 3 },
+      },
+    });
+    const unpunctuated = computeScores(base, {
+      toneScore: 70,
+      advancedMetrics: {
+        coherence: {
+          flow_score: 1.0,
+          coherence_timeline: [],
+          sentence_count: 1,
+          note: 'Not enough sentences for coherence analysis',
+        },
+      },
+    });
+
+    expect(cohesive.experimentalCoherenceScore).toBe(34);
+    expect(unrelated.experimentalCoherenceScore).toBe(7);
+    expect(cohesive.experimentalCoherenceScore).toBeGreaterThan(unrelated.experimentalCoherenceScore);
+    expect(cohesive.structureScore).toBeNull();
+    expect(unrelated.structureScore).toBeNull();
+    expect(unpunctuated.experimentalCoherenceScore).toBeNull();
+    expect(unpunctuated.structureScore).toBeNull();
+
+    const validatedStructure = computeScores(base, { toneScore: 70, validatedStructureScore: 0 });
+    expect(validatedStructure.structureScore).toBe(0);
+  });
+
+  it('marks pacing unavailable when wpm_std_dev has insufficient observations instead of coercing null to zero', () => {
+    const insufficient = computeScores(
+      {
+        duration: 5,
+        transcript: 'Short speech sample with no filler words.',
+        filler_count: 0,
+        posture_available: false,
+        average_rms: 2800,
+        wpm_std_dev: null,
+        pace_variance_available: false,
+      },
+      { toneScore: 80 }
+    );
+
+    expect(insufficient.paceVarianceAvailable).toBe(false);
+    expect(insufficient.consistencyPenalty).toBeNull();
+    expect(insufficient.pacingScore).toBeNull();
+    expect(insufficient.clarityScore).toBe(100);
+    expect(insufficient.overallScore).toBeGreaterThan(75);
+
+    const genuineZeroStd = computeScores(
+      {
+        duration: 10,
+        transcript: Array(24).fill('steady').join(' '),
+        filler_count: 0,
+        posture_available: false,
+        average_rms: 2800,
+        wpm_std_dev: 0,
+        pace_variance_available: true,
+      },
+      { toneScore: 80 }
+    );
+    expect(genuineZeroStd.paceVarianceAvailable).toBe(true);
+    expect(genuineZeroStd.consistencyPenalty).toBe(0);
+    expect(genuineZeroStd.pacingScore).toBeGreaterThanOrEqual(90);
+  });
+
   it('integrates real fusion.py (incongruence_index), kinematic, and coherence outputs', () => {
     const baseResults = {
       duration: 60,
@@ -152,8 +238,35 @@ describe('AI scoring calibration & real-shaped Phase 2 contracts', () => {
     });
 
     expect(withPhase2.phase2Integrated).toBe(true);
-    expect(withPhase2.structureScore).toBe(84);
+    expect(withPhase2.experimentalCoherenceScore).toBe(84);
+    expect(withPhase2.structureScore).toBeNull();
     expect(withPhase2.confidenceScore).toBeLessThan(withoutPhase2.confidenceScore);
+  });
+
+  it('returns null scores instead of zeros when transcript and audio energy are empty', () => {
+    const scored = computeScores(
+      {
+        duration: 5,
+        transcript: '',
+        filler_count: 0,
+        posture_available: false,
+        posture_score: null,
+        average_rms: 0,
+        wpm_std_dev: 0,
+      },
+      {
+        toneScore: null,
+        phase1StructureScore: null,
+        advancedMetrics: null,
+      }
+    );
+
+    expect(scored.clarityScore).toBeNull();
+    expect(scored.pacingScore).toBeNull();
+    expect(scored.energyScore).toBeNull();
+    expect(scored.confidenceScore).toBeNull();
+    expect(scored.toneScore).toBeNull();
+    expect(scored.overallScore).toBeNull();
   });
 });
 
@@ -343,5 +456,142 @@ describe('Worker queue atomic claiming, lease renewal, ownership guards & retent
     expect(state.recordings[0].source_deleted_at).toBeTruthy();
     expect(state.recordings[1].source_deleted_at).toBeTruthy();
     expect(state.recordings[2].source_deleted_at).toBeNull();
+  });
+
+  it('recovers expired leases without resetting active unexpired leases and allows only one concurrent claimer', async () => {
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    const futureIso = new Date(Date.now() + 300_000).toISOString();
+    const state = {
+      recordings: [
+        { id: 'rec-expired', video_url: 'u/expired.mp4', status: 'processing', processing_worker_id: 'dead-worker', processing_lease_until: pastIso, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'rec-active', video_url: 'u/active.mp4', status: 'processing', processing_worker_id: 'live-worker', processing_lease_until: futureIso, created_at: '2026-01-01T00:01:00Z' },
+      ],
+    };
+
+    const fakeClient = {
+      from: (table) => {
+        const filters = [];
+        let op = 'select';
+        let payload = null;
+        let lim = null;
+        const match = (row) =>
+          filters.every(([type, col, val]) => (type === 'eq' ? row[col] === val : String(row[col]) < String(val)));
+
+        const chain = {
+          select: () => chain,
+          update: (p) => { op = 'update'; payload = p; return chain; },
+          eq: (c, v) => { filters.push(['eq', c, v]); return chain; },
+          lt: (c, v) => { filters.push(['lt', c, v]); return chain; },
+          order: () => chain,
+          limit: (n) => { lim = n; return chain; },
+          maybeSingle: async () => {
+            const matched = state[table].filter(match);
+            if (op === 'update') {
+              const target = matched[0] || null;
+              if (target) Object.assign(target, payload);
+              return { data: target, error: null };
+            }
+            return { data: matched[0] || null, error: null };
+          },
+          then: (resolve) => {
+            let matched = state[table].filter(match);
+            if (op === 'update') {
+              matched.forEach((r) => Object.assign(r, payload));
+            }
+            if (lim) matched = matched.slice(0, lim);
+            resolve({ data: matched, error: null });
+          },
+        };
+        return chain;
+      },
+    };
+    setSupabaseClient(fakeClient);
+
+    await recoverExpiredLeases();
+    expect(state.recordings[0].status).toBe('uploaded');
+    expect(state.recordings[0].processing_worker_id).toBeNull();
+    expect(state.recordings[1].status).toBe('processing');
+    expect(state.recordings[1].processing_worker_id).toBe('live-worker');
+
+    const [firstClaim, secondClaim] = await Promise.all([claimNextJob(), claimNextJob()]);
+    const claimedCount = [firstClaim, secondClaim].filter((r) => r.job !== null).length;
+    const lostCount = [firstClaim, secondClaim].filter((r) => r.lostRace).length;
+    expect(claimedCount).toBe(1);
+    expect(lostCount).toBe(1);
+  });
+
+  it('prevents duplicate feedback rows via onConflict upsert and releases active job on graceful shutdown', async () => {
+    const myWorkerId = getWorkerId();
+    const state = {
+      recordings: [
+        {
+          id: 'rec-dup',
+          status: 'processing',
+          processing_worker_id: myWorkerId,
+          processing_lease_until: '2099-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'rec-shutdown',
+          status: 'processing',
+          processing_worker_id: myWorkerId,
+          processing_lease_until: '2099-01-01T00:00:00.000Z',
+        },
+      ],
+      feedback: [
+        { recording_id: 'rec-dup', overall_score: 70 },
+      ],
+    };
+
+    const fakeClient = {
+      from: (table) => {
+        const filters = [];
+        let op = 'select';
+        let payload = null;
+        let conflictCol = null;
+        const match = (row) => filters.every(([c, v]) => row[c] === v);
+        const chain = {
+          select: () => chain,
+          update: (p) => { op = 'update'; payload = p; return chain; },
+          upsert: (p, opts) => { op = 'upsert'; payload = p; conflictCol = opts?.onConflict; return chain; },
+          eq: (c, v) => { filters.push([c, v]); return chain; },
+          maybeSingle: async () => {
+            const matched = state[table].filter(match);
+            if (op === 'update') matched.forEach((r) => Object.assign(r, payload));
+            return { data: matched[0] || null, error: null };
+          },
+          then: (resolve) => {
+            if (op === 'upsert') {
+              const existing = conflictCol
+                ? state[table].find((r) => r[conflictCol] === payload[conflictCol])
+                : null;
+              if (existing) Object.assign(existing, payload);
+              else state[table].push(payload);
+              resolve({ data: [payload], error: null });
+              return;
+            }
+            const matched = state[table].filter(match);
+            if (op === 'update') matched.forEach((r) => Object.assign(r, payload));
+            resolve({ data: matched, error: null });
+          },
+        };
+        return chain;
+      },
+    };
+    setSupabaseClient(fakeClient);
+
+    const writeRes = await completeRecordingWithOwnership('rec-dup', {
+      recording_id: 'rec-dup',
+      overall_score: 88,
+    });
+    expect(writeRes).toEqual({ completed: true, stale: false });
+    expect(state.feedback).toHaveLength(1);
+    expect(state.feedback[0].overall_score).toBe(88);
+
+    setActiveJobIdForTest('rec-shutdown');
+    await shutdown('SIGTERM');
+    setActiveJobIdForTest(null);
+    expect(state.recordings[1].status).toBe('uploaded');
+    expect(state.recordings[1].processing_worker_id).toBeNull();
+    expect(state.recordings[1].processing_lease_until).toBeNull();
   });
 });

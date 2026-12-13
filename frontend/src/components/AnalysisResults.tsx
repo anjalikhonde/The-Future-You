@@ -14,14 +14,17 @@ import ConfidenceWave from './ConfidenceWave';
 // --- Types based on the "Golden JSON" Schema ---
 
 interface ClarityMetrics {
-  score: number;
+  score: number | null;
   wpm: number;
   filler_word_count: number;
   filler_words_detected?: string[];
 }
 
 interface PacingMetrics {
-  score: number;
+  score: number | null;
+  available?: boolean;
+  reliable_bucket_count?: number | null;
+  wpm_std_dev?: number | null;
   feedback: string;
   words_per_minute?: number;
 }
@@ -29,7 +32,8 @@ interface PacingMetrics {
 interface SentimentMetrics {
   score: string; // e.g., "Positive", "Confident", "Joy"
   confidence_level?: string;
-  structure_score?: number;
+  structure_score?: number | null;
+  experimental_coherence_score?: number | null;
   emotions?: { label: string; confidence: number }[];
 }
 
@@ -49,7 +53,10 @@ interface PostureMetrics {
 
 export interface TimelinePoint {
   time: string;
-  wpm?: number;
+  duration_seconds?: number;
+  wpm?: number | null;
+  wpm_reliable?: boolean;
+  wpm_unavailable_reason?: string;
   rms?: number;
   posture?: string;
 }
@@ -74,14 +81,19 @@ export interface AdvancedMetrics {
     stability_score?: number;
   };
   coherence?: {
-    flow_score: number;
-    coherence_timeline: number[];
+    flow_score?: number;
+    coherence_timeline?: number[];
+    sentence_count?: number;
+    error?: string;
+    note?: string;
   };
   fusion?: {
-    incongruence_index: number;
+    incongruence_index?: number;
     congruence_score?: number;
-    authenticity_warning: boolean;
-    normalized_scores: {
+    authenticity_warning?: boolean;
+    error?: string;
+    note?: string;
+    normalized_scores?: {
       pitch_stability: number;
       voice_quality: number;
       text_sentiment: number;
@@ -99,7 +111,7 @@ export interface AdvancedMetrics {
 export interface AnalysisData {
   video_id?: string;
   created_at?: string;
-  overall_score: number;
+  overall_score: number | null;
   metrics: AnalysisMetrics;
   advanced_metrics?: AdvancedMetrics;
   strengths?: string[];
@@ -230,7 +242,12 @@ const getCoachAdvice = (metrics: AnalysisMetrics, advanced?: AdvancedMetrics): s
   const advice: string[] = [];
 
   // 1. Incongruence / Authenticity
-  if (advanced?.fusion) {
+  if (
+    advanced?.fusion &&
+    !advanced.fusion.error &&
+    !advanced.fusion.note &&
+    typeof advanced.fusion.incongruence_index === 'number'
+  ) {
     if (advanced.fusion.authenticity_warning) {
       advice.push("We detected a mismatch between your tone and your words. Try to align your facial expressions with your message.");
     } else if (advanced.fusion.incongruence_index < 0.05) {
@@ -239,7 +256,13 @@ const getCoachAdvice = (metrics: AnalysisMetrics, advanced?: AdvancedMetrics): s
   }
 
   // 2. Coherence / Logic Flow
-  if (advanced?.coherence) {
+  if (
+    advanced?.coherence &&
+    !advanced.coherence.error &&
+    !advanced.coherence.note &&
+    typeof advanced.coherence.flow_score === 'number' &&
+    (advanced.coherence.coherence_timeline?.length ?? 0) > 0
+  ) {
     const score = advanced.coherence.flow_score;
     if (score > 0.8) {
       advice.push("Your logical flow was excellent. Ideas connected smoothly from one to the next.");
@@ -249,13 +272,13 @@ const getCoachAdvice = (metrics: AnalysisMetrics, advanced?: AdvancedMetrics): s
   }
 
   // 3. Clarity & Pacing
-  if (metrics.clarity.score > 90) {
+  if (metrics.clarity?.score != null && metrics.clarity.score > 90) {
     advice.push("Crystal clear delivery! You minimized filler words effectively.");
-  } else if (metrics.clarity.filler_word_count > 5) {
+  } else if ((metrics.clarity?.filler_word_count ?? 0) > 5) {
     advice.push(`We caught a few filler words (${metrics.clarity.filler_word_count}). Pausing is better than saying 'um'.`);
   }
 
-  if (metrics.pacing && metrics.pacing.score < 60) {
+  if (metrics.pacing?.score != null && metrics.pacing.score < 60) {
     advice.push(metrics.pacing.feedback || "Watch your pacing. Try to keep a steady rhythm.");
   }
 
@@ -271,11 +294,11 @@ const getCoachAdvice = (metrics: AnalysisMetrics, advanced?: AdvancedMetrics): s
 
 const AnalysisResults: React.FC<AnalysisResultsProps> = ({ analysis, onSeek, videoNode, transcriptNode }) => {
   const confettiTriggered = useRef(false);
-  const overall_score = analysis?.overall_score ?? 0;
+  const overall_score = analysis?.overall_score ?? null;
 
   // Trigger confetti for high scores
   useEffect(() => {
-    if (analysis && overall_score >= 80 && !confettiTriggered.current) {
+    if (analysis && overall_score != null && overall_score >= 80 && !confettiTriggered.current) {
       confetti({
         particleCount: 150,
         spread: 70,
@@ -300,10 +323,29 @@ const AnalysisResults: React.FC<AnalysisResultsProps> = ({ analysis, onSeek, vid
   const takeaways = getCoachAdvice(metrics, advanced_metrics);
   const actionItems = buildActionItems(metrics, improvements);
 
+  const hasRealCoherence = Boolean(
+    advanced_metrics?.coherence &&
+    !advanced_metrics.coherence.error &&
+    !advanced_metrics.coherence.note &&
+    typeof advanced_metrics.coherence.flow_score === 'number' &&
+    Array.isArray(advanced_metrics.coherence.coherence_timeline) &&
+    advanced_metrics.coherence.coherence_timeline.length > 0
+  );
+  const hasRealFusion = Boolean(
+    advanced_metrics?.fusion &&
+    !advanced_metrics.fusion.error &&
+    !advanced_metrics.fusion.note &&
+    typeof advanced_metrics.fusion.incongruence_index === 'number'
+  );
+  const clarityScore = metrics.clarity?.score ?? null;
+  const pacingAvailable = metrics.pacing?.available !== false && metrics.pacing?.score != null;
+  const pacingScore = pacingAvailable ? (metrics.pacing?.score ?? null) : null;
   const postureAvailable = metrics.posture?.available !== false && metrics.posture?.score != null;
   const postureScore = postureAvailable ? (metrics.posture?.score ?? null) : null;
   const visibilityScore = metrics.posture?.details?.visibility_score;
-  const paceSummary = metrics.pacing?.feedback || (metrics.clarity?.wpm ? `${metrics.clarity.wpm} WPM` : 'Unavailable');
+  const paceSummary = !pacingAvailable
+    ? (metrics.pacing?.feedback || 'Insufficient observations')
+    : (metrics.pacing?.feedback || (metrics.clarity?.wpm ? `${metrics.clarity.wpm} WPM` : 'Unavailable'));
 
   const cleanTranscript = (transcript_summary || '').trim();
   const sentenceList = cleanTranscript ? (cleanTranscript.match(/[^.!?]+[.!?]+/g) || [cleanTranscript]) : [];
@@ -311,12 +353,11 @@ const AnalysisResults: React.FC<AnalysisResultsProps> = ({ analysis, onSeek, vid
   const avgSentenceLength = sentenceList.length > 0 && totalWords > 0
     ? Math.round(totalWords / sentenceList.length)
     : undefined;
+  // Do not coerce unvalidated experimental sentence-similarity into a validated structure score.
   const resolvedStructureScore =
     metrics.structure_score ??
     metrics.sentiment?.structure_score ??
-    (advanced_metrics?.coherence?.flow_score != null && (advanced_metrics?.coherence?.coherence_timeline?.length ?? 0) > 0
-      ? Math.round(advanced_metrics.coherence.flow_score <= 1 ? advanced_metrics.coherence.flow_score * 100 : advanced_metrics.coherence.flow_score)
-      : null);
+    null;
 
   return (
     <div className="space-y-7 animate-in fade-in duration-500 font-sans tracking-tight">
@@ -354,21 +395,21 @@ const AnalysisResults: React.FC<AnalysisResultsProps> = ({ analysis, onSeek, vid
       </div>
 
       {/* SECTION 1.5: ADVANCED INSIGHTS (Phase 2 & 3 extensions) */}
-      {advanced_metrics && (
+      {(hasRealCoherence || hasRealFusion) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {advanced_metrics.coherence && (
+          {hasRealCoherence && advanced_metrics?.coherence && (
             <div className="h-[250px] bg-white rounded-[20px] border border-[#E8F0EC] shadow-sm overflow-hidden">
                <CoherenceGraph 
-                  timeline={advanced_metrics.coherence.coherence_timeline} 
-                  averageScore={advanced_metrics.coherence.flow_score}
+                  timeline={advanced_metrics.coherence.coherence_timeline!} 
+                  averageScore={advanced_metrics.coherence.flow_score!}
                />
             </div>
           )}
-          {advanced_metrics.fusion && (
+          {hasRealFusion && advanced_metrics?.fusion && (
              <div className="h-[250px] bg-white rounded-[20px] border border-[#E8F0EC] shadow-sm overflow-hidden">
                 <AuthenticityStatus 
-                  incongruenceIndex={advanced_metrics.fusion.incongruence_index}
-                  hasWarning={advanced_metrics.fusion.authenticity_warning}
+                  incongruenceIndex={advanced_metrics.fusion.incongruence_index!}
+                  hasWarning={Boolean(advanced_metrics.fusion.authenticity_warning)}
                   breakdown={advanced_metrics.fusion.normalized_scores}
                 />
              </div>
@@ -381,20 +422,20 @@ const AnalysisResults: React.FC<AnalysisResultsProps> = ({ analysis, onSeek, vid
         <MetricCard
           icon={<Mic className="w-5 h-5 text-[#7C6BFF]" />}
           title="Clarity"
-          score={metrics.clarity.score}
-          status={getMetricStatus(metrics.clarity.score)}
+          score={clarityScore}
+          status={clarityScore != null ? getMetricStatus(clarityScore) : 'average'}
           details={[
-            { label: 'WPM', value: metrics.clarity.wpm, unit: 'wpm' },
-            { label: 'Fillers', value: metrics.clarity.filler_word_count, good: metrics.clarity.filler_word_count < 5 }
+            { label: 'WPM', value: metrics.clarity?.wpm ?? 0, unit: 'wpm' },
+            { label: 'Fillers', value: metrics.clarity?.filler_word_count ?? 0, good: (metrics.clarity?.filler_word_count ?? 0) < 5 }
           ]}
         />
         <MetricCard
           icon={<Activity className="w-5 h-5 text-blue-500" />}
           title="Pacing"
-          score={metrics.pacing?.score || 0}
-          status={getMetricStatus(metrics.pacing?.score || 0)}
+          score={pacingScore}
+          status={pacingScore != null ? getMetricStatus(pacingScore) : 'average'}
           details={[
-            { label: 'Pace', value: paceSummary, good: (metrics.pacing?.score || 0) >= 70 },
+            { label: 'Pace', value: paceSummary, good: pacingScore != null && pacingScore >= 70 },
           ]}
         />
         <MetricCard

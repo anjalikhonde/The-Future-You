@@ -113,7 +113,7 @@ export interface PlayLevel {
 export const PLAY_LEVELS: PlayLevel[] = [
   // ---------------- EASY (1-5) ----------------
   {
-    id: 'level-1',
+    id: 'level-calm-grounded',
     level: 1,
     title: 'Calm & Grounded',
     tagline: 'Reset your nerves before you speak',
@@ -145,7 +145,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Calm Starter',
   },
   {
-    id: 'level-2',
+    id: 'level-build-confidence',
     level: 2,
     title: 'Build Your Confidence',
     tagline: 'Myth-buster: what actually builds confidence?',
@@ -179,7 +179,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Confidence Spark',
   },
   {
-    id: 'level-3',
+    id: 'level-1',
     level: 3,
     title: 'Tongue Twisters',
     tagline: 'Warm up your mouth like a game boss',
@@ -220,7 +220,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Twister Tongue',
   },
   {
-    id: 'level-4',
+    id: 'level-2',
     level: 4,
     title: 'The 7 Cs of Communication',
     tagline: 'Make every word count',
@@ -253,7 +253,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Seven-C Master',
   },
   {
-    id: 'level-5',
+    id: 'level-3',
     level: 5,
     title: 'Starting a Conversation',
     tagline: 'Skip the boring small talk',
@@ -292,7 +292,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
 
   // ---------------- MEDIUM (6-12) ----------------
   {
-    id: 'level-6',
+    id: 'level-4',
     level: 6,
     title: 'Eye Contact & Body Language',
     tagline: 'Presence speaks before you do',
@@ -323,7 +323,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Presence Pro',
   },
   {
-    id: 'level-7',
+    id: 'level-5',
     level: 7,
     title: 'Voice 3P — Pitch, Pace, Pause',
     tagline: 'Make your voice play, not panic',
@@ -356,7 +356,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Voice Artist',
   },
   {
-    id: 'level-8',
+    id: 'level-6',
     level: 8,
     title: 'PREP — Structure Your Answer',
     tagline: 'Point, Reason, Example, Point',
@@ -394,7 +394,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'PREP Master',
   },
   {
-    id: 'level-9',
+    id: 'level-7',
     level: 9,
     title: 'Listen Like a Pro',
     tagline: 'Hear people, not just words',
@@ -433,7 +433,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Active Listener',
   },
   {
-    id: 'level-10',
+    id: 'level-8',
     level: 10,
     title: 'Five Habits to Stop',
     tagline: 'Drop what holds you back',
@@ -466,7 +466,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Habit Breaker',
   },
   {
-    id: 'level-11',
+    id: 'level-clean-speech',
     level: 11,
     title: 'Clean Speech',
     tagline: 'Replace fillers with power pauses',
@@ -505,7 +505,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Clean Speaker',
   },
   {
-    id: 'level-12',
+    id: 'level-steady-pace',
     level: 12,
     title: 'Steady Pace',
     tagline: 'Find the pace that lands',
@@ -540,7 +540,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
 
   // ---------------- HARD (13-18) ----------------
   {
-    id: 'level-13',
+    id: 'level-9',
     level: 13,
     title: 'Storytelling with CAR',
     tagline: 'Conflict, Action, Result',
@@ -577,7 +577,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'CAR Storyteller',
   },
   {
-    id: 'level-14',
+    id: 'level-10',
     level: 14,
     title: 'Using Humor',
     tagline: 'Be memorable, not forced',
@@ -614,7 +614,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Warm Wit',
   },
   {
-    id: 'level-15',
+    id: 'level-11',
     level: 15,
     title: 'Staying Calm in Conflict',
     tagline: "Respond, don't react",
@@ -646,7 +646,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Conflict Cool',
   },
   {
-    id: 'level-16',
+    id: 'level-12',
     level: 16,
     title: 'Thinking Fast Under Pressure',
     tagline: 'Think fast, stay clear',
@@ -686,7 +686,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Pressure Thinker',
   },
   {
-    id: 'level-17',
+    id: 'level-pitch-command',
     level: 17,
     title: 'Pitch Command',
     tagline: 'Sell your idea in under a minute',
@@ -723,7 +723,7 @@ export const PLAY_LEVELS: PlayLevel[] = [
     badge: 'Pitch Pro',
   },
   {
-    id: 'level-18',
+    id: 'level-full-command',
     level: 18,
     title: 'Full Command',
     tagline: 'The final boss — bring it all together',
@@ -1159,30 +1159,41 @@ export const getInitialLevelProgress = (): LevelProgress => ({
   completedAt: null,
 });
 
+/**
+ * Previous level in the displayed ladder. Unlock checks use ladder order, not
+ * the numeric suffix in an id, because stable ids are not guaranteed to match
+ * the level number (legacy activities keep their original ids).
+ */
+export const getPreviousLevel = (level: PlayLevel): PlayLevel | undefined => {
+  const index = PLAY_LEVELS.findIndex((candidate) => candidate.id === level.id);
+  return index > 0 ? PLAY_LEVELS[index - 1] : undefined;
+};
+
 export const getLevelStatus = (
   level: PlayLevel,
   progress: Record<string, LevelProgress>
 ): LevelProgress => {
-  if (level.level > 1) {
-    const prev = progress[`level-${level.level - 1}`];
-    if (!prev || prev.status !== 'completed') {
-      return { bestScore: 0, stars: 0, attempts: 0, status: 'locked', completedAt: null };
-    }
-  }
   const stored = progress[level.id];
-  if (stored) return stored;
-  return level.level === 1
-    ? getInitialLevelProgress()
-    : { ...getInitialLevelProgress(), status: 'available' };
+  // A level that was already cleared stays cleared even if new levels were
+  // inserted earlier in the ladder (keeps migrated progress honest).
+  if (stored?.status === 'completed') return stored;
+
+  const prev = getPreviousLevel(level);
+  if (prev && progress[prev.id]?.status !== 'completed') {
+    return { bestScore: 0, stars: 0, attempts: 0, status: 'locked', completedAt: null };
+  }
+  return stored ?? { ...getInitialLevelProgress(), status: 'available' };
 };
 
 export const isLevelUnlocked = (
   levelNumber: number,
   progress: Record<string, LevelProgress>
 ): boolean => {
-  if (levelNumber <= 1) return true;
-  const prev = progress[`level-${levelNumber - 1}`];
-  return !!prev && prev.status === 'completed';
+  const level = getLevelByNumber(levelNumber);
+  if (!level) return false;
+  const prev = getPreviousLevel(level);
+  if (!prev) return true;
+  return progress[prev.id]?.status === 'completed';
 };
 
 export interface PlayerRank {

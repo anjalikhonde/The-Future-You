@@ -14,6 +14,7 @@ import {
   ArrowRight,
   Camera,
   CameraOff,
+  Download,
   Mic,
   MicOff,
   Play,
@@ -40,6 +41,14 @@ import {
 import { usePlay } from '@/contexts/PlayContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
+import {
+  computeRms,
+  isVoiceActivity,
+  resolveSpeakingSeconds,
+  revokePreviousObjectUrl,
+  takeFileName,
+  type VoiceMeterState,
+} from '@/lib/playScoring';
 import { cn } from '@/lib/utils';
 
 interface MiniGameModalProps {
@@ -79,6 +88,9 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
   const [coveredChallenges, setCoveredChallenges] = useState<number[]>([]);
   const [voiceDetected, setVoiceDetected] = useState(false);
   const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const [voiceMeterState, setVoiceMeterState] = useState<VoiceMeterState>('idle');
+  const [playbackMime, setPlaybackMime] = useState('');
+  const [takeSource, setTakeSource] = useState<'none' | 'recording' | 'upload'>('none');
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -152,12 +164,15 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
     voiceSecondsRef.current = 0;
     voiceMeterRanRef.current = false;
     setVoiceDetected(false);
+    setVoiceMeterState('idle');
+    setPlaybackMime('');
+    setTakeSource('none');
     setMediaError(null);
     setSubmitting(false);
     setCoveredChallenges([]);
     submittedRef.current = false;
     setPlaybackUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
+      revokePreviousObjectUrl(prev);
       return null;
     });
   }, [open, level?.id, cleanupMedia]);
@@ -233,30 +248,40 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
   const maxSeconds = targetSeconds + 5;
 
   const startVoiceMeter = (stream: MediaStream) => {
+    const Ctx =
+      window.AudioContext ||
+      (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) {
+      voiceMeterRanRef.current = false;
+      setVoiceMeterState('unavailable');
+      return;
+    }
     try {
-      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!Ctx) return;
-      voiceMeterRanRef.current = true;
       const ctx = new Ctx();
+      // Browsers may create the context suspended until the click gesture is
+      // processed; resume it so the analyser actually receives samples. If it
+      // cannot resume we mark detection unavailable instead of guessing.
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {
+          voiceMeterRanRef.current = false;
+          setVoiceMeterState('unavailable');
+        });
+      }
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       source.connect(analyser);
       audioCtxRef.current = ctx;
       analyserRef.current = analyser;
+      voiceMeterRanRef.current = true;
+      setVoiceMeterState('active');
       const data = new Uint8Array(analyser.frequencyBinCount);
       let last = performance.now();
       const tick = () => {
         const a = analyserRef.current;
         if (!a) return;
         a.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
-        }
-        const rms = Math.sqrt(sum / data.length);
-        const speaking = rms > 0.02;
+        const speaking = isVoiceActivity(computeRms(data));
         setVoiceDetected(speaking);
         const now = performance.now();
         const dt = (now - last) / 1000;
@@ -273,7 +298,8 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
       };
       rafRef.current = requestAnimationFrame(tick);
     } catch {
-      /* voice meter unavailable - scoring will fall back to duration */
+      voiceMeterRanRef.current = false;
+      setVoiceMeterState('unavailable');
     }
   };
 
@@ -313,8 +339,10 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
         }
         setSeconds(finalSecondsRef.current);
         setVoiceSeconds(voiceSecondsRef.current);
+        setPlaybackMime(recorder.mimeType || (wantsVideo ? 'video/webm' : 'audio/webm'));
+        setTakeSource('recording');
         setPlaybackUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
+          revokePreviousObjectUrl(prev);
           return url;
         });
         setRecPhase('ready');
@@ -327,6 +355,8 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
       voiceSecondsRef.current = 0;
       voiceMeterRanRef.current = false;
       setVoiceDetected(false);
+      setVoiceMeterState('idle');
+      setPlaybackMime('');
       setRecPhase('recording');
       startVoiceMeter(stream);
 
@@ -362,9 +392,11 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
     setMediaError(null);
     const url = URL.createObjectURL(file);
     setPlaybackUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
+      revokePreviousObjectUrl(prev);
       return url;
     });
+    setPlaybackMime(file.type || (wantsVideo ? 'video/webm' : 'audio/webm'));
+    setTakeSource('upload');
     setRecPhase('ready');
     // Read the real length so uploaded takes score honestly.
     const probe = document.createElement(wantsVideo ? 'video' : 'audio');
@@ -382,9 +414,14 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
       return { total: 0, parts: [] };
     }
     const rawSeconds = finalSecondsRef.current || seconds;
-    // For speaking levels, only count seconds where voice was actually detected.
-    // For video-only/non-mic captures or uploaded takes (no meter), fall back to duration.
-    const speakingSeconds = (game?.needsMic && voiceMeterRanRef.current) ? voiceSecondsRef.current : rawSeconds;
+    // Only seconds with detected voice count. If detection never started, this
+    // is 0 rather than a silent-duration fallback (see resolveSpeakingSeconds).
+    const speakingSeconds = resolveSpeakingSeconds({
+      needsMic: !!game?.needsMic,
+      meterState: voiceMeterState,
+      detectedSeconds: voiceSecondsRef.current,
+      capturedSeconds: rawSeconds,
+    });
     return buildScoreBreakdown({
       level,
       warmup: mechanicScore ?? 0,
@@ -440,6 +477,16 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
     }
     setMechanicScore(score);
     setStage('speak');
+  };
+
+  const downloadTake = () => {
+    if (!playbackUrl || !level) return;
+    const link = document.createElement('a');
+    link.href = playbackUrl;
+    link.download = takeFileName(level.level, playbackMime);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
 
   if (!level || !game) {
@@ -708,13 +755,20 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
                   <span>{seconds.toFixed(1)}s / {targetSeconds}s</span>
                 </div>
                 {game.needsMic ? (
-                  <div className={cn('flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold', voiceDetected ? 'bg-emerald-500/10 text-emerald-700' : 'bg-amber-500/10 text-amber-700')}>
-                    <span className="flex items-center gap-1.5">
-                      <Mic className={cn('h-3.5 w-3.5', voiceDetected ? 'text-emerald-600' : 'text-amber-600')} />
-                      {voiceDetected ? 'Voice detected — keep going!' : "I can't hear you — speak louder"}
-                    </span>
-                    <span>Speaking: {Math.floor(voiceSeconds)}s</span>
-                  </div>
+                  voiceMeterState === 'unavailable' ? (
+                    <div className="flex items-center gap-1.5 rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700">
+                      <MicOff className="h-3.5 w-3.5" />
+                      Voice detection unavailable here — speaking-time points stay off for this take.
+                    </div>
+                  ) : (
+                    <div className={cn('flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold', voiceDetected ? 'bg-emerald-500/10 text-emerald-700' : 'bg-amber-500/10 text-amber-700')}>
+                      <span className="flex items-center gap-1.5">
+                        <Mic className={cn('h-3.5 w-3.5', voiceDetected ? 'text-emerald-600' : 'text-amber-600')} />
+                        {voiceDetected ? 'Voice detected — keep going!' : "I can't hear you — speak louder"}
+                      </span>
+                      <span>Speaking: {Math.floor(voiceSeconds)}s</span>
+                    </div>
+                  )
                 ) : (
                   <div className="flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold bg-violet-500/10 text-violet-700">
                     <span className="flex items-center gap-1.5">
@@ -752,6 +806,15 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
                     <audio src={playbackUrl} controls className="w-full" />
                   )}
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50/60 p-2.5 text-[11px] text-violet-800">
+                  <span className="flex items-center gap-1.5">
+                    <Shield className="h-3.5 w-3.5 shrink-0 text-violet-600" />
+                    Your take stays in this browser tab only. Download it to keep it — otherwise it is discarded when you finish.
+                  </span>
+                  <Button variant="outline" size="sm" className="h-7 border-violet-300 text-violet-700" onClick={downloadTake}>
+                    <Download className="h-3.5 w-3.5 mr-1" /> Download take
+                  </Button>
+                </div>
                 <div className="rounded-2xl border bg-muted/40 p-3">
                   <div className="flex items-center justify-between">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -759,11 +822,18 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
                     </p>
                     <span className="text-lg font-extrabold text-emerald-600">{liveScore}/100</span>
                   </div>
-                  {game.needsMic && voiceMeterRanRef.current && (
-                    <p className={cn('mt-1 text-[10px] font-semibold', voiceSecondsRef.current >= 3 ? 'text-emerald-600' : 'text-amber-600')}>
-                      Voice detected: {Math.floor(voiceSecondsRef.current)}s of speaking (only this counts toward speaking points).
-                    </p>
-                  )}
+                  {game.needsMic &&
+                    (voiceMeterState === 'active' && takeSource !== 'upload' ? (
+                      <p className={cn('mt-1 text-[10px] font-semibold', voiceSecondsRef.current >= 3 ? 'text-emerald-600' : 'text-amber-600')}>
+                        Voice detected: {Math.floor(voiceSecondsRef.current)}s of speaking (only this counts toward speaking points).
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[10px] font-semibold text-amber-600">
+                        {takeSource === 'upload'
+                          ? 'Uploaded takes have no live voice detection, so speaking-time points stay at 0. Warm-up and checklist still count.'
+                          : 'Voice detection was unavailable, so speaking-time points stay at 0. Warm-up and checklist still count.'}
+                      </p>
+                    ))}
                   <ul className="mt-1.5 space-y-1">
                     {breakdown.parts.map((part) => (
                       <li key={part.label} className="flex items-start justify-between gap-3 text-xs">
@@ -783,15 +853,16 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
                     variant="outline"
                     className="flex-1"
                     onClick={() => {
-                      setPlaybackUrl((prev) => {
-                        if (prev) URL.revokeObjectURL(prev);
-                        return null;
-                      });
+                      revokePreviousObjectUrl(playbackUrl);
+                      setPlaybackUrl(null);
                       setRecPhase('idle');
                       setSeconds(0);
                       setVoiceSeconds(0);
                       voiceSecondsRef.current = 0;
                       voiceMeterRanRef.current = false;
+                      setVoiceMeterState('idle');
+                      setPlaybackMime('');
+                      setTakeSource('none');
                       setVoiceDetected(false);
                     }}
                   >
@@ -828,6 +899,11 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
                       ? `Speak clearly for up to ${formatTaskDuration(targetSeconds)}. Only time when your voice is detected counts.`
                       : `Record for up to ${formatTaskDuration(targetSeconds)} to earn the full time points.`}
                   </p>
+                  {game.needsMic && (
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      If this browser blocks audio analysis, speaking-time points stay at 0 instead of guessing from silence.
+                    </p>
+                  )}
                 </div>
 
                 {mediaError && (
@@ -891,11 +967,11 @@ export function MiniGameModal({ level, open, onClose }: MiniGameModalProps) {
               className="w-full text-xs"
               onClick={() => {
                 cleanupMedia();
+                revokePreviousObjectUrl(playbackUrl);
+                setPlaybackUrl(null);
                 setRecPhase('idle');
-                setPlaybackUrl((prev) => {
-                  if (prev) URL.revokeObjectURL(prev);
-                  return null;
-                });
+                setTakeSource('none');
+                setVoiceMeterState('idle');
                 setStage('game');
               }}
             >

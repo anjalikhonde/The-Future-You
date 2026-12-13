@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   PLAY_LEVELS,
@@ -9,6 +9,7 @@ import {
   getLevelStatus,
   getStreakMultiplier,
   hasBadge,
+  isLevelUnlocked as isPlayLevelUnlocked,
   calculatePlayerLevel,
   TASK_BADGE_IDS,
   type LevelProgress,
@@ -17,6 +18,7 @@ import {
   type GamificationBadge,
   type ScoreBreakdown,
 } from '@/data/playLevels';
+import { PLAY_PROGRESS_STORAGE_KEY, migrateProgress } from '@/lib/playProgress';
 
 export interface LevelResult {
   levelId: string;
@@ -67,9 +69,9 @@ interface PlayContextValue {
 
 const PlayContext = createContext<PlayContextValue | undefined>(undefined);
 
-// v2: the ladder changed to Anjali's 12-level sequence, so old v1 progress
-// (from the previous 10-level ladder) must not be reused.
-const STORAGE_KEY = 'tfu_play_progress_v2';
+// v4: stable activity ids for all 18 levels. Older keys are migrated in
+// lib/playProgress.ts (v3 interim ladder by activity, v2 shipped ladder 1:1).
+const STORAGE_KEY = PLAY_PROGRESS_STORAGE_KEY;
 const XP_STORAGE_KEY = 'tfu_play_xp_v1';
 const BADGES_STORAGE_KEY = 'tfu_play_badges_v1';
 const BADGE_DATES_KEY = 'tfu_play_badge_dates_v1';
@@ -97,14 +99,13 @@ const writeStorage = (key: string, value: string) => {
 };
 
 const loadProgress = (): Record<string, LevelProgress> => {
-  try {
-    const raw = readStorage(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, LevelProgress>) : {};
-  } catch {
-    return {};
+  const { progress, sourceKey } = migrateProgress(readStorage);
+  // Persist only when we actually migrated older data; the normal effect below
+  // writes the current key for every session anyway.
+  if (sourceKey && sourceKey !== STORAGE_KEY) {
+    writeStorage(STORAGE_KEY, JSON.stringify(progress));
   }
+  return progress;
 };
 
 const loadNumber = (key: string, fallback: number) => {
@@ -268,11 +269,8 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const isUnlocked = useCallback(
-    (levelNumber: number): boolean => {
-      if (levelNumber <= 1) return true;
-      const prev = progressRef.current[`level-${levelNumber - 1}`];
-      return !!prev && prev.status === 'completed';
-    },
+    (levelNumber: number): boolean =>
+      isPlayLevelUnlocked(levelNumber, progressRef.current),
     []
   );
 
@@ -485,3 +483,4 @@ export const usePlay = (): PlayContextValue => {
   if (!ctx) throw new Error('usePlay must be used within a PlayProvider');
   return ctx;
 };
+

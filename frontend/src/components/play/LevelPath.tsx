@@ -1,10 +1,14 @@
-﻿import { motion } from 'framer-motion';
+﻿import { useState } from 'react';
+
+import { motion } from 'framer-motion';
 
 import { Lock, Play, Star, Zap, Bot } from 'lucide-react';
 
 import {
 
   PLAY_LEVELS,
+
+  LEVEL_QUICK_QUIZZES,
 
   getLevelStatus,
 
@@ -15,6 +19,8 @@ import {
   getLevelGuide,
 
   type PlayLevel,
+
+  type QuickQuiz,
 
   formatTaskDuration,
 
@@ -41,6 +47,92 @@ interface LevelPathProps {
 /** Use the level's own category so the badge never contradicts the content. */
 
 const difficultyLabel = (level: PlayLevel) => level.category.split('·')[0].trim();
+
+
+
+interface QuickQuizCardProps {
+
+  quiz: QuickQuiz;
+
+}
+
+
+
+/** Small self-check question shown on a level card. */
+
+function QuickQuizCard({ quiz }: QuickQuizCardProps) {
+
+  const [selected, setSelected] = useState<number | null>(null);
+
+
+
+  return (
+
+    <div className="mt-3 rounded-2xl border border-emerald-100 bg-white/80 p-3 dark:border-emerald-800/30 dark:bg-emerald-950/20">
+
+      <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+
+        Quick question
+
+      </p>
+
+      <p className="mt-1 text-xs font-semibold text-foreground">{quiz.question}</p>
+
+      <div className="mt-2 space-y-1.5">
+
+        {quiz.options.map((opt, i) => (
+
+          <button
+
+            key={i}
+
+            type="button"
+
+            onClick={() => setSelected(i)}
+
+            className={cn(
+
+              'w-full rounded-xl border px-3 py-1.5 text-left text-xs transition-colors',
+
+              selected === null
+
+                ? 'border-border bg-muted/40 hover:border-emerald-300'
+
+                : selected === i
+
+                  ? 'border-emerald-500/50 bg-emerald-500/10'
+
+                  : 'border-border/60 opacity-60'
+
+            )}
+
+          >
+
+            {opt}
+
+          </button>
+
+        ))}
+
+      </div>
+
+      {selected !== null && (
+
+        <div className={cn('mt-2 rounded-xl border p-2 text-xs', selected === quiz.answerIndex ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-amber-200/70 bg-amber-50/60')}>
+
+          <p className="font-semibold">{selected === quiz.answerIndex ? 'Correct.' : 'Not quite.'}</p>
+
+          <p className="mt-1 text-muted-foreground">{quiz.explain}</p>
+
+        </div>
+
+      )}
+
+    </div>
+
+  );
+
+}
 
 
 
@@ -233,6 +325,10 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
               </p>
 
             </div>
+
+
+
+            {LEVEL_QUICK_QUIZZES[level.id] && <QuickQuizCard key={level.id} quiz={LEVEL_QUICK_QUIZZES[level.id]} />}
 
 
 

@@ -69,7 +69,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       email,
       password,
       options: {
-        redirectTo: \/\,
+        redirectTo: `${window.location.origin}/`,
       },
     });
     

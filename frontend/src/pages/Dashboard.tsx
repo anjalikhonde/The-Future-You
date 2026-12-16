@@ -139,7 +139,7 @@ const Dashboard = () => {
 
         {/* 10-Level Gamification Journey Hub */}
         <div className="mb-8">
-          <Card className="border-border">
+          <Card className="border-border bg-white dark:bg-card shadow-sm">
             <CardContent className="flex flex-col justify-between gap-6 p-6 lg:flex-row lg:items-center">
               <div className="flex-1 space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">

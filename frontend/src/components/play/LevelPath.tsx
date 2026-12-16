@@ -116,30 +116,17 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
                 className={cn(
                   'relative flex w-28 shrink-0 flex-col items-center justify-center border-r p-4 sm:w-40',
                   isLocked
-                    ? 'border-border bg-muted text-muted-foreground'
-                    : isBoss
-                      ? 'border-amber-900/20 bg-[#1f1a14] text-amber-50'
-                      : 'border-slate-800 bg-[#141a1f] text-slate-50'
+                    ? 'border-border bg-muted/50 text-muted-foreground'
+                    : 'border-border bg-muted/40 text-foreground'
                 )}
               >
-                <div
-                  className={cn(
-                    'flex h-12 w-12 items-center justify-center rounded-xl border',
-                    isLocked
-                      ? 'border-border bg-background text-muted-foreground'
-                      : isBoss
-                        ? 'border-amber-700/40 bg-amber-900/20 text-amber-300'
-                        : 'border-slate-700 bg-white/5 text-emerald-300'
-                  )}
-                >
-                  <Icon className="h-6 w-6" />
-                </div>
+                <Icon className="h-5 w-5" />
 
                 <div className="mt-3 text-center">
-                  <p className={cn('text-[10px] font-semibold uppercase tracking-[0.22em]', isLocked ? 'text-muted-foreground' : 'text-slate-400')}>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
                     Level
                   </p>
-                  <p className={cn('mt-0.5 text-2xl font-semibold leading-none', isLocked ? 'text-muted-foreground' : 'text-white')}>
+                  <p className="mt-0.5 text-2xl font-semibold leading-none text-foreground">
                     {String(level.level).padStart(2, '0')}
                   </p>
                 </div>

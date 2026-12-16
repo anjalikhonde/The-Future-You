@@ -1,6 +1,6 @@
 ﻿import { useEffect, useState } from 'react';
 
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import Layout from '@/components/Layout';
 
@@ -48,13 +48,27 @@ export default function Play() {
 
   const { xp, badges, badgeDates, streak, playerLevel, allBadges, getStatus, progress, lastResult, clearLastResult } = usePlay();
 
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   const { toast } = useToast();
+
+  const navigate = useNavigate();
 
   const [activeLevel, setActiveLevel] = useState<PlayLevel | null>(null);
 
   const [searchParams, setSearchParams] = useSearchParams();
+
+  const handleSelectLevel = (level: PlayLevel) => {
+    if (!user) {
+      toast({
+        title: 'Sign in required',
+        description: 'Please sign in to play levels and save your progress.',
+      });
+      navigate('/login');
+      return;
+    }
+    handleSelectLevel(level);
+  };
 
 
 
@@ -63,46 +77,33 @@ export default function Play() {
 
 
   // Deep link from Learn: /play?level=level-4 opens that level if it is unlocked.
-
   useEffect(() => {
-
+    if (authLoading) return;
     const levelId = searchParams.get('level');
-
     if (!levelId) return;
 
     const target = PLAY_LEVELS.find((level) => level.id === levelId);
-
     if (target) {
-
       if (getStatus(target).status === 'locked') {
-
         toast({
-
           title: 'Level locked',
-
           description: `Clear Level ${target.level - 1} in Play to unlock "${target.title}".`,
-
         });
-
+      } else if (!user) {
+        toast({
+          title: 'Sign in required',
+          description: 'Please sign in to play levels and save your progress.',
+        });
+        navigate('/login');
       } else {
-
         setActiveLevel(target);
-
       }
-
     }
 
     const next = new URLSearchParams(searchParams);
-
     next.delete('level');
-
     setSearchParams(next, { replace: true });
-
-    // Only react to the level that was passed in the URL on arrival.
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-
-  }, []);
+  }, [authLoading, user, getStatus, searchParams, setSearchParams, toast, navigate]);
 
 
 
@@ -154,7 +155,7 @@ export default function Play() {
 
   const handleStart = (level: PlayLevel) => {
 
-    setActiveLevel(level);
+    handleSelectLevel(level);
 
   };
 
@@ -166,7 +167,7 @@ export default function Play() {
 
     clearLastResult();
 
-    if (level) setActiveLevel(level);
+    if (level) handleSelectLevel(level);
 
   };
 
@@ -182,7 +183,7 @@ export default function Play() {
 
     clearLastResult();
 
-    if (nextLevel && getStatus(nextLevel).status !== 'locked') setActiveLevel(nextLevel);
+    if (nextLevel && getStatus(nextLevel).status !== 'locked') handleSelectLevel(nextLevel);
 
   };
 
@@ -348,7 +349,7 @@ export default function Play() {
               </p>
             </div>
 
-            <LevelPath onSelectLevel={setActiveLevel} />
+            <LevelPath onSelectLevel={handleSelectLevel} />
 
             {/* Community Leaderboard - compare with other speakers */}
             <Card className="mt-8">

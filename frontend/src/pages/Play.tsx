@@ -67,7 +67,7 @@ export default function Play() {
       navigate('/login');
       return;
     }
-    handleSelectLevel(level);
+    setActiveLevel(level);
   };
 
 

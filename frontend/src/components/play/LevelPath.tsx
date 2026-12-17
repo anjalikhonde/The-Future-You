@@ -1,35 +1,13 @@
 ﻿import { useEffect, useState } from 'react';
 
 import { motion } from 'framer-motion';
-import {
-  Lock,
-  Play,
-  Star,
-  Wind,
-  Sparkles,
-  MessageCircle,
-  CheckCircle2,
-  MessageSquare,
-  Eye,
-  AudioLines,
-  ListOrdered,
-  Headphones,
-  Ban,
-  Eraser,
-  Timer,
-  BookOpen,
-  Smile,
-  Shield,
-  Zap,
-  Target,
-  Crown,
-  type LucideIcon,
-} from 'lucide-react';
+import { Lock, Play } from 'lucide-react';
+
+import { LevelThumbnail } from './LevelThumbnail';
 
 import {
   PLAY_LEVELS,
   getLevelStatus,
-  getLevelGuide,
   type PlayLevel,
   formatTaskDuration,
 } from '@/data/playLevels';
@@ -65,31 +43,6 @@ function useViewportWidth() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   return width;
-}
-
-const LEVEL_ICONS: Record<string, LucideIcon> = {
-  'level-calm-grounded': Wind,
-  'level-build-confidence': Sparkles,
-  'level-1': MessageCircle,
-  'level-2': CheckCircle2,
-  'level-3': MessageSquare,
-  'level-4': Eye,
-  'level-5': AudioLines,
-  'level-6': ListOrdered,
-  'level-7': Headphones,
-  'level-8': Ban,
-  'level-clean-speech': Eraser,
-  'level-steady-pace': Timer,
-  'level-9': BookOpen,
-  'level-10': Smile,
-  'level-11': Shield,
-  'level-12': Zap,
-  'level-pitch-command': Target,
-  'level-full-command': Crown,
-};
-
-function iconFor(level: PlayLevel): LucideIcon {
-  return LEVEL_ICONS[level.id] ?? Star;
 }
 
 export function LevelPath({ onSelectLevel }: LevelPathProps) {
@@ -198,14 +151,9 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
       {PLAY_LEVELS.map((level, index) => {
         const levelProgress = getLevelStatus(level, progress);
         const status = levelProgress.status;
-        const record = progress.levels?.[level.id];
-        const stars = record?.stars ?? 0;
         const isLocked = status === 'locked';
         const isCompleted = status === 'completed';
         const isCurrent = status === 'available';
-        const isBoss = level.level === 18;
-        const guide = getLevelGuide(level);
-        const Icon = iconFor(level);
         const top = nodePoints[index].y - CARD_HEIGHT / 2;
 
         return (
@@ -224,114 +172,48 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                 isLocked && 'cursor-not-allowed border-border bg-white opacity-70 dark:bg-card',
                 isCompleted && 'border-border bg-white shadow-sm hover:shadow-md dark:bg-card',
-                isCurrent && 'border-emerald-700/30 bg-white shadow-sm hover:shadow-md dark:border-emerald-600/40 dark:bg-card',
-                isBoss && isCurrent && 'border-amber-700/30 bg-white shadow-sm hover:shadow-md dark:border-amber-600/40 dark:bg-card'
+                isCurrent && 'border-emerald-700/30 bg-white shadow-sm hover:shadow-md dark:border-emerald-600/40 dark:bg-card'
               )}
             >
-              <div className="flex items-stretch">
-                {/* Thumbnail */}
-                <div
-                  className={cn(
-                    'relative flex w-28 shrink-0 flex-col items-center justify-center border-r p-4 sm:w-40',
-                    isLocked
-                      ? 'border-border bg-muted/50 text-muted-foreground'
-                      : 'border-border bg-muted/40 text-foreground'
-                  )}
-                >
-                  <Icon className="h-5 w-5" />
+              <div className="grid h-full grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 p-3 sm:grid-cols-[auto_1fr_auto] sm:gap-x-4 sm:p-4">
+                <LevelThumbnail level={level} locked={isLocked} current={isCurrent} />
 
-                  <div className="mt-3 text-center">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
-                      Level
-                    </p>
-                    <p className="mt-0.5 text-2xl font-semibold leading-none text-foreground">
-                      {String(level.level).padStart(2, '0')}
-                    </p>
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-semibold text-foreground">{level.title}</h3>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">{level.tagline}</p>
+                  <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground sm:hidden">
+                    <span className="font-semibold text-foreground">+{level.xpReward} XP</span>
+                    <span className="h-1 w-1 rounded-full bg-current opacity-60" />
+                    <span>{formatTaskDuration(level.task.durationSec)}</span>
                   </div>
                 </div>
 
-                {/* Content */}
-                <div className="min-w-0 flex-1 p-4 sm:p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-                          {level.category}
-                        </span>
-                        {isCurrent && !isLocked && (
-                          <span className="inline-flex items-center rounded-full border border-emerald-700/30 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
-                            Next mission
-                          </span>
-                        )}
-                        {isBoss && (
-                          <span className="inline-flex items-center rounded-full border border-amber-700/30 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                            Boss level
-                          </span>
-                        )}
-                        {isCompleted && (
-                          <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">Cleared</span>
-                        )}
-                      </div>
-
-                      <h3 className="mt-2 font-display text-base font-semibold leading-snug text-foreground sm:text-lg">
-                        {level.title}
-                      </h3>
-                      <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{level.tagline}</p>
-                    </div>
-
-                    <div className="shrink-0 text-right">
-                      <p className="text-sm font-semibold text-foreground">+{level.xpReward} XP</p>
-                      <p className="mt-1 text-[11px] text-muted-foreground">{formatTaskDuration(level.task.durationSec)}</p>
-                    </div>
+                <div className="col-start-2 flex items-center justify-between gap-2 sm:col-start-3 sm:justify-end sm:gap-3">
+                  <div className="hidden text-right sm:block">
+                    <p className="text-xs font-semibold text-foreground">+{level.xpReward} XP</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{formatTaskDuration(level.task.durationSec)}</p>
                   </div>
-
-                  <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{guide.confidence}</p>
-
-                  <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3">
-                    <div className="flex items-center gap-1">
-                      {isCompleted ? (
-                        <>
-                          {[1, 2, 3].map((s) => (
-                            <Star
-                              key={s}
-                              className={cn(
-                                'h-4 w-4',
-                                s <= stars ? 'fill-amber-400 text-amber-400' : 'fill-muted text-muted-foreground/30'
-                              )}
-                            />
-                          ))}
-                          <span className="ml-2 text-[11px] text-muted-foreground">Best {record?.bestScore ?? 0}</span>
-                        </>
-                      ) : isLocked ? (
-                        <span className="text-[11px] text-muted-foreground">Score {level.unlockAfterScore}+ to unlock</span>
-                      ) : (
-                        <span className="text-[11px] text-muted-foreground">Ready when you are</span>
-                      )}
-                    </div>
-
-                    <div
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-                        isLocked && 'bg-muted text-muted-foreground',
-                        isCompleted && 'bg-secondary text-foreground group-hover:bg-accent',
-                        isCurrent && !isBoss && 'bg-primary text-primary-foreground',
-                        isBoss && isCurrent && 'bg-amber-700 text-white'
-                      )}
-                    >
-                      {isLocked ? (
-                        <>
-                          <Lock className="h-3.5 w-3.5" /> Locked
-                        </>
-                      ) : isCompleted ? (
-                        <>
-                          <Play className="h-3.5 w-3.5" /> Play again
-                        </>
-                      ) : (
-                        <>
-                          <Play className="h-3.5 w-3.5" /> Start level
-                        </>
-                      )}
-                    </div>
+                  <div
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                      isLocked && 'bg-muted text-muted-foreground',
+                      isCompleted && 'bg-secondary text-foreground group-hover:bg-accent',
+                      isCurrent && 'bg-primary text-primary-foreground'
+                    )}
+                  >
+                    {isLocked ? (
+                      <>
+                        <Lock className="h-3.5 w-3.5" /> Locked
+                      </>
+                    ) : isCompleted ? (
+                      <>
+                        <Play className="h-3.5 w-3.5" /> Play again
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3.5 w-3.5" /> Start level
+                      </>
+                    )}
                   </div>
                 </div>
               </div>

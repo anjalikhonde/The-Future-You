@@ -197,17 +197,17 @@ export default function Play() {
 
     <Layout>
 
-      <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.10),_transparent_45%),linear-gradient(to_bottom,_rgba(236,253,245,0.9),_rgba(248,250,252,0.6)_40%,_rgba(255,255,255,1)_100%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.12),_transparent_45%),linear-gradient(to_bottom,_rgba(2,44,34,0.35),_transparent_40%)]">
+      <div className="min-h-screen bg-[#E3EEE8] dark:bg-background">
         <div className="container mx-auto px-4 py-8 max-w-6xl">
 
         {/* How it works - quiet, clear */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
           {[
-            { step: '1', title: 'Pick a level', desc: 'Start where you are. Each level is a small confidence mission.', tint: 'from-emerald-50 to-white border-emerald-100', badge: 'bg-emerald-500 text-white' },
-            { step: '2', title: 'Do the mission', desc: 'Play the warm-up, then speak or record your take.', tint: 'from-amber-50 to-white border-amber-100', badge: 'bg-amber-500 text-white' },
-            { step: '3', title: 'Get your score', desc: 'See what you did well and what to improve next.', tint: 'from-sky-50 to-white border-sky-100', badge: 'bg-sky-500 text-white' },
+            { step: '1', title: 'Pick a level', desc: 'Start where you are. Each level is a small confidence mission.', border: 'border-emerald-100', badge: 'bg-emerald-500 text-white' },
+            { step: '2', title: 'Do the mission', desc: 'Play the warm-up, then speak or record your take.', border: 'border-amber-100', badge: 'bg-amber-500 text-white' },
+            { step: '3', title: 'Get your score', desc: 'See what you did well and what to improve next.', border: 'border-sky-100', badge: 'bg-sky-500 text-white' },
           ].map((item) => (
-            <div key={item.step} className={`rounded-2xl border bg-gradient-to-br ${item.tint} px-4 py-4 shadow-sm hover:shadow-md transition-shadow dark:from-card dark:to-card dark:border-border/60`}>
+            <div key={item.step} className={`rounded-2xl border ${item.border} bg-white px-4 py-4 shadow-sm hover:shadow-md transition-shadow dark:border-border/60 dark:bg-card`}>
               <div className="flex items-start gap-3">
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${item.badge} text-xs font-bold shadow-sm`}>{item.step}</span>
                 <div>
@@ -223,7 +223,7 @@ export default function Play() {
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
 
-          <div className="rounded-2xl border border-amber-100 bg-gradient-to-br from-amber-50/70 to-white p-5 shadow-sm hover:shadow-md transition-shadow dark:from-amber-950/10 dark:to-card dark:border-amber-900/30">
+          <div className="rounded-2xl border border-amber-100 bg-white p-5 shadow-sm hover:shadow-md transition-shadow dark:border-amber-900/30 dark:bg-card">
 
             <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
 
@@ -342,7 +342,7 @@ export default function Play() {
           <TabsContent value="quest" className="space-y-4 animate-fade-in">
 
             <div className="mb-8 text-center">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-600/80 mb-2">Your confidence path</p>
+              <p className="text-xs font-semibold tracking-[0.14em] text-emerald-700 dark:text-emerald-300 mb-2">Your confidence path</p>
               <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">One level at a time.</h2>
               <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
                 Each level practices a real-life moment. Mochi guides you, you respond, and you get an honest score before moving on.
@@ -580,7 +580,7 @@ export default function Play() {
 
                       isEarned
 
-                        ? 'border-amber-400/40 bg-gradient-to-br from-amber-500/5 via-card to-card shadow-sm'
+                        ? 'border-amber-400/40 bg-white shadow-sm dark:bg-card'
 
                         : 'border-border/60 bg-muted/30 opacity-60'
 

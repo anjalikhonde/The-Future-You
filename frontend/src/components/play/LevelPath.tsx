@@ -1,4 +1,6 @@
-﻿import { motion } from 'framer-motion';
+﻿import { useEffect, useState } from 'react';
+
+import { motion } from 'framer-motion';
 import {
   Lock,
   Play,
@@ -40,23 +42,29 @@ interface LevelPathProps {
   onSelectLevel: (level: PlayLevel) => void;
 }
 
-// Convert a polyline of points into a smooth cubic-bezier path (Catmull-Rom),
-// so the S-curve has no sharp corners.
-function smoothPathD(points: { x: number; y: number }[]): string {
-  if (points.length < 2) return '';
-  let d = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i];
-    const p1 = points[i + 1];
-    const pPrev = points[i - 1] ?? p0;
-    const pNext = points[i + 2] ?? p1;
-    const c1x = p0.x + (p1.x - pPrev.x) / 6;
-    const c1y = p0.y + (p1.y - pPrev.y) / 6;
-    const c2x = p1.x - (pNext.x - p0.x) / 6;
-    const c2y = p1.y - (pNext.y - p0.y) / 6;
-    d += ` C ${c1x} ${c1y} ${c2x} ${c2y} ${p1.x} ${p1.y}`;
-  }
-  return d;
+// Layout constants from the design spec.
+const GAP = 220;
+const DEFAULT_NODE_XS = [90, 250];
+const DEFAULT_PATH_WIDTH = 340;
+const NODE_RADIUS = 44;
+const BASE_SEGMENT_WIDTH = 22;
+const TOP_SEGMENT_WIDTH = 5;
+const CARD_HEIGHT = 120;
+
+// Convert two node points into the cubic-bezier path data.
+function segmentPathD(a: { x: number; y: number }, b: { x: number; y: number }): string {
+  return `M ${a.x} ${a.y} C ${a.x} ${a.y + 120}, ${b.x} ${b.y - 120}, ${b.x} ${b.y}`;
+}
+
+// Track the viewport width so the path geometry can adapt below 700px.
+function useViewportWidth() {
+  const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 1024 : window.innerWidth));
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return width;
 }
 
 const LEVEL_ICONS: Record<string, LucideIcon> = {
@@ -100,72 +108,119 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
     onSelectLevel(level);
   };
 
-  // Winding S-shaped path: zigzag of round level nodes.
-  // x spreads evenly across the levels; y alternates between 20% and 80%.
+  // Winding S-shaped path: node x alternates left/right, y runs top to bottom.
+  const viewportWidth = useViewportWidth();
+  const isMobile = viewportWidth < 700;
+  const nodeXS = isMobile ? [40, 100] : DEFAULT_NODE_XS;
+  const pathWidth = isMobile ? 140 : DEFAULT_PATH_WIDTH;
   const nodePoints = Array.from({ length: PLAY_LEVELS.length }, (_, i) => ({
-    x: (i / (PLAY_LEVELS.length - 1)) * 100,
-    y: i % 2 === 0 ? 20 : 80,
+    x: nodeXS[i % nodeXS.length],
+    y: 110 + i * GAP,
   }));
-  const pathD = smoothPathD(nodePoints);
+  const totalHeight = PLAY_LEVELS.length * GAP;
+  const segmentPaths = Array.from({ length: nodePoints.length - 1 }, (_, i) => ({
+    i,
+    d: segmentPathD(nodePoints[i], nodePoints[i + 1]),
+  }));
 
   return (
-    <div className="relative">
-      <svg
-        className="pointer-events-none absolute inset-0 w-full"
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
+    <div className="relative" style={{ height: totalHeight }}>
+      {/* Path area */}
+      <div
+        className="absolute left-0 top-0"
+        style={{ width: pathWidth, height: totalHeight }}
       >
-        <path
-          d={pathD}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeDasharray="2 2"
-          className="text-muted-foreground/50"
-        />
-        {nodePoints.map((point, i) => {
-          const level = PLAY_LEVELS[i];
-          const isCompleted = getLevelStatus(level, progress) === 'completed';
-          return (
-            <circle
-              key={i}
-              cx={point.x}
-              cy={point.y}
-              r={isCompleted ? 1.5 : 1.1}
-              fill={isCompleted ? 'currentColor' : 'none'}
-              stroke="currentColor"
-              strokeDasharray={isCompleted ? undefined : '2 1.5'}
-              className={cn('text-emerald-600', !isCompleted && 'text-muted-foreground/60')}
-            >
-              <title>{`Level ${level.level}${isCompleted ? ' (completed)' : ''}`}</title>
-            </circle>
-          );
-        })}
-      </svg>
-      <div className="relative z-10 space-y-4">
-        {PLAY_LEVELS.map((level, index) => {
-          const status = getLevelStatus(level, progress);
-          const record = progress.levels?.[level.id];
-          const stars = record?.stars ?? 0;
-          const isLocked = status === 'locked';
-          const isCompleted = status === 'completed';
-          const isCurrent = status === 'current';
-          const isBoss = level.level === 18;
-          const guide = getLevelGuide(level);
-          const Icon = iconFor(level);
+        <svg
+          className="h-full w-full"
+          viewBox={`0 0 ${pathWidth} ${totalHeight}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {segmentPaths.map(({ i, d }) => {
+            const status = getLevelStatus(PLAY_LEVELS[i], progress).status;
+            const isCompleted = status === 'completed';
+            return (
+              <g key={i}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth={BASE_SEGMENT_WIDTH}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={isCompleted ? '#0F7D63' : '#9DBDD0'}
+                  strokeWidth={TOP_SEGMENT_WIDTH}
+                  strokeDasharray={isCompleted ? undefined : '4 14'}
+                  strokeLinecap="round"
+                />
+              </g>
+            );
+          })}
+          {nodePoints.map((point, i) => {
+            const level = PLAY_LEVELS[i];
+            const status = getLevelStatus(level, progress).status;
+            const isLocked = status === 'locked';
+            const nodeFill = isLocked ? '#FFFFFF' : '#0F7D63';
+            const nodeStroke = isLocked ? '#9DBDD0' : '#B5DDCE';
+            const nodeStrokeWidth = isLocked ? 5 : 16;
+            return (
+              <g key={i}>
+                <circle
+                  cx={point.x}
+                  cy={point.y}
+                  r={NODE_RADIUS}
+                  fill={nodeFill}
+                  stroke={nodeStroke}
+                  strokeWidth={nodeStrokeWidth}
+                >
+                  <title>{`Level ${level.level}${status === 'completed' ? ' (completed)' : ''}`}</title>
+                </circle>
+                <text
+                  x={point.x}
+                  y={point.y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={isLocked ? '#9DBDD0' : '#FFFFFF'}
+                  fontSize={24}
+                >
+                  {level.level}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
 
-          return (
+      {/* Level cards, each centred on its node */}
+      {PLAY_LEVELS.map((level, index) => {
+        const levelProgress = getLevelStatus(level, progress);
+        const status = levelProgress.status;
+        const record = progress.levels?.[level.id];
+        const stars = record?.stars ?? 0;
+        const isLocked = status === 'locked';
+        const isCompleted = status === 'completed';
+        const isCurrent = status === 'available';
+        const isBoss = level.level === 18;
+        const guide = getLevelGuide(level);
+        const Icon = iconFor(level);
+        const top = nodePoints[index].y - CARD_HEIGHT / 2;
+
+        return (
+          <div
+            key={level.id}
+            className="absolute"
+            style={{ left: pathWidth, top, width: `calc(100% - ${pathWidth}px)`, height: CARD_HEIGHT }}
+          >
             <motion.button
-              key={level.id}
               onClick={() => handleClick(level, status)}
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.03, duration: 0.28 }}
               className={cn(
-                'group w-full overflow-hidden rounded-2xl border text-left transition-all duration-200',
+                'group h-full w-full overflow-hidden rounded-2xl border text-left transition-all duration-200',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
                 isLocked && 'cursor-not-allowed border-border bg-white opacity-70 dark:bg-card',
                 isCompleted && 'border-border bg-white shadow-sm hover:shadow-md dark:bg-card',
@@ -281,9 +336,9 @@ export function LevelPath({ onSelectLevel }: LevelPathProps) {
                 </div>
               </div>
             </motion.button>
-          );
-        })}
-      </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

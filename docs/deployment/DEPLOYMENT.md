@@ -54,7 +54,7 @@ The image listens on `PORT=8080` and includes `shared-content/` for canonical sc
 
 ### Native host (optional)
 
-The API also runs directly with `node server.js` from `backend/local-processor/` after `pnpm install --prod` (Node 18+; `ENABLE_QUEUE=false` unless it is the sole worker). FFmpeg/Python are only required when the background queue is enabled.
+The API also runs directly with `node server.js` from `backend/local-processor/` after `pnpm install --prod` (Node.js 22+, matching `engines` and CI; `ENABLE_QUEUE=false` unless it is the sole worker). FFmpeg/Python are only required when the background queue is enabled.
 
 ## 3. Supabase
 

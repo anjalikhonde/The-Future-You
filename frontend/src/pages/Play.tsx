@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -46,7 +46,7 @@ import { useToast } from '@/hooks/use-toast';
 
 export default function Play() {
 
-  const { xp, badges, badgeDates, streak, playerLevel, allBadges, getStatus, progress, lastResult, clearLastResult } = usePlay();
+  const { xp, xpBreakdown, badges, badgeDates, streak, playerLevel, allBadges, getStatus, progress, lastResult, clearLastResult } = usePlay();
 
   const { user, loading: authLoading } = useAuth();
 
@@ -109,7 +109,7 @@ export default function Play() {
 
   // Community leaderboard for the current level
 
-  const [leaderboard, setLeaderboard] = useState<Array<{ user_id: string; score: number; stars: number; xp: number; recorded_at?: string }>>([]);
+  const [leaderboard, setLeaderboard] = useState<Array<{ user_id: string; name?: string; score: number; stars: number; xp: number; recorded_at?: string; demo?: boolean }>>([]);
 
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
 
@@ -120,6 +120,7 @@ export default function Play() {
     const loadLeaderboard = async () => {
 
       const level = getNextPlayableLevel(progress);
+      if (!level) return;
 
       try {
 
@@ -303,6 +304,76 @@ export default function Play() {
 
         </div>
 
+        {/* Auditable XP & Verification Summary */}
+        <div
+          data-testid="xp-trust-breakdown"
+          className="rounded-2xl border bg-white/90 dark:bg-card px-5 py-4 mb-8 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                XP Breakdown & Verification Status
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Local XP updates immediately offline; server-derived XP comes from canonical level rules without telemetry verification.
+              </p>
+            </div>
+            {xpBreakdown.pendingSubmissionsCount > 0 && (
+              <span className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                {xpBreakdown.pendingSubmissionsCount} pending sync
+              </span>
+            )}
+          </div>
+          {!xpBreakdown.durablePersistenceOk && (
+            <p className="text-xs font-medium text-destructive mb-2">
+              Browser storage failed to persist pending submissions ({xpBreakdown.queuePersistenceError || 'storage blocked'}). Keep this tab open to retry.
+            </p>
+          )}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+            <div className="rounded-xl border bg-muted/30 px-3 py-2">
+              <p className="text-muted-foreground font-medium">Historical XP</p>
+              <p className="text-sm font-bold text-foreground mt-0.5">{xpBreakdown.historicalXp} XP</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">Saved pre-ledger baseline</p>
+            </div>
+            <div className="rounded-xl border bg-muted/30 px-3 py-2">
+              <p className="text-muted-foreground font-medium">Local & Streak XP</p>
+              <p className="text-sm font-bold text-foreground mt-0.5">{xpBreakdown.clientRecordedXp} XP</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">Reflections, streaks & synced</p>
+            </div>
+            <div className="rounded-xl border bg-muted/30 px-3 py-2">
+              <p className="text-muted-foreground font-medium">Pending Offline XP</p>
+              <p className="text-sm font-bold text-foreground mt-0.5">{xpBreakdown.pendingOfflineXp} XP</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {xpBreakdown.pendingSubmissionsCount > 0 ? 'Waiting for server ack' : 'No unacknowledged plays'}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-muted/30 px-3 py-2">
+              <p className="text-muted-foreground font-medium">Server-derived XP</p>
+              <p className="text-sm font-bold text-foreground mt-0.5" data-testid="server-derived-xp-value">
+                {xpBreakdown.serverSummaryStatus === 'loaded'
+                  ? `${xpBreakdown.serverDerivedXp ?? 0} XP`
+                  : xpBreakdown.serverSummaryStatus === 'unavailable'
+                  ? 'Unavailable'
+                  : xpBreakdown.serverSummaryStatus === 'error'
+                  ? 'Sync error'
+                  : user
+                  ? 'Checking…'
+                  : 'Sign in to view'}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">Canonical ledger (unverified)</p>
+            </div>
+            <div className="rounded-xl border bg-muted/30 px-3 py-2">
+              <p className="text-muted-foreground font-medium">Verified XP</p>
+              <p className="text-sm font-bold text-foreground mt-0.5" data-testid="verified-xp-value">
+                {xpBreakdown.verifiedXp} XP
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {xpBreakdown.verifiedXp === 0 ? 'Not yet telemetry-verified' : 'Server-verified telemetry'}
+              </p>
+            </div>
+          </div>
+        </div>
+
 
 
         {/* Tab Navigation: Quest Ladder vs 10 Mastery Ranks vs Trophy Room */}
@@ -358,7 +429,9 @@ export default function Play() {
                   <Trophy className="h-5 w-5 text-amber-500" /> Community Leaderboard
                 </CardTitle>
                 <CardDescription>
-                  How you stack against other members on Level {currentLevel.level}: {currentLevel.game.label}
+                  {currentLevel
+                    ? `How you stack against other members on Level ${currentLevel.level}: ${currentLevel.game.label}`
+                    : 'Play content unavailable'}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -372,10 +445,11 @@ export default function Play() {
                 ) : (
                   <div className="space-y-2">
                     {leaderboard.map((entry, i) => {
-                      const isMe = entry.isYou;
+                      const isMe = Boolean(user?.id && entry.user_id === user.id);
+                      const displayName = entry.name?.trim() || 'Speaker';
                       return (
                         <div
-                          key={`${entry.name}-${i}`}
+                          key={`${entry.user_id}-${i}`}
                           className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 ${
                             isMe ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-border bg-muted/20'
                           }`}
@@ -383,11 +457,11 @@ export default function Play() {
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="min-w-0">
                               <p className={`text-sm font-semibold truncate ${isMe ? 'text-emerald-700 dark:text-emerald-300' : ''}`}>
-                                {entry.name}{isMe ? ' (you)' : ''}
+                                {displayName}{isMe ? ' (you)' : ''}
                               </p>
                               <p className="text-[11px] text-muted-foreground">
-                                {entry.levelsCompleted} level{entry.levelsCompleted === 1 ? '' : 's'} completed
-                                {entry.completedAt ? ` · ${new Date(entry.completedAt).toLocaleDateString()}` : ''}
+                                {entry.stars} star{entry.stars === 1 ? '' : 's'} · {entry.xp} XP
+                                {entry.recorded_at ? ` · ${new Date(entry.recorded_at).toLocaleDateString()}` : ''}
                               </p>
                             </div>
                           </div>

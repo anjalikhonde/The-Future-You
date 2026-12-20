@@ -10,7 +10,7 @@ process.env.ENABLE_QUEUE = 'false';
 
 // Imported after the env is set so the server never loads real credentials.
 const { default: serverModule } = await import('../server.js');
-const { app, setSupabaseClient } = serverModule;
+const { app, setSupabaseClient, clearAuthCacheForTest, getAuthCacheKeysForTest, setAuthCacheTtlMsForTest } = serverModule;
 
 const TOKENS = {
   'token-a': { id: 'user-a', email: 'a@example.test' },
@@ -39,8 +39,12 @@ function seed() {
     storageUploads: [],
     companion_messages: [],
     play_scores: [],
+    play_score_sessions: [],
+    server_reward_ledger: [],
   };
 }
+
+let mockDbFlags = { failNextPlayScoreInsert: false, failNextRpc: false, rpcMissing: false };
 
 let db = seed();
 let mock;
@@ -66,6 +70,159 @@ function createMockSupabase() {
         },
       }),
     },
+    rpc: async (fnName, params) => {
+      if (fnName !== 'submit_play_score') {
+        return { data: null, error: { code: 'PGRST202', message: `Could not find the function ${fnName}` } };
+      }
+      if (mockDbFlags.rpcMissing) {
+        return { data: null, error: { code: 'PGRST202', message: 'Could not find the function submit_play_score' } };
+      }
+      // Simulate PostgreSQL advisory lock + ACID rollback semantics for unit/integration tests.
+      const snapScores = structuredClone(db.play_scores);
+      const snapSessions = structuredClone(db.play_score_sessions);
+      const snapLedger = structuredClone(db.server_reward_ledger);
+      try {
+        const nowIso = new Date().toISOString();
+        const userId = params.p_user_id;
+        const levelId = params.p_level_id;
+        const score = params.p_score;
+        const stars = params.p_stars;
+        const threshold = params.p_unlock_threshold;
+        const baseReward = params.p_base_reward;
+        const starMult = params.p_star_mult;
+        const scoreMult = params.p_score_mult;
+        const sessionId = params.p_session_id || null;
+        const displayName = params.p_display_name || null;
+
+        const existing = db.play_scores
+          .filter((r) => r.user_id === userId && r.level_id === levelId)
+          .sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0))[0] || null;
+
+        const existingSession = sessionId
+          ? db.play_score_sessions.find((s) => s.user_id === userId && s.session_id === sessionId)
+          : null;
+        if (existingSession) {
+          if (existingSession.level_id !== levelId) {
+            return {
+              data: null,
+              error: { code: '23505', message: `Session ID ${sessionId} already belongs to level ${existingSession.level_id}` },
+            };
+          }
+          return {
+            data: [{
+              already_claimed: true,
+              reward_xp: 0,
+              score: Number(existing?.score ?? 0),
+              stars: Number(existing?.stars ?? 0),
+              xp: Number(existing?.xp ?? 0),
+              display_name: existing?.display_name ?? null,
+              score_verified: Boolean(existing?.score_verified),
+              xp_verified: Boolean(existing?.xp_verified),
+              recorded_at: existing?.updated_at || existing?.created_at || nowIso,
+            }],
+            error: null,
+          };
+        }
+
+        const cleared = score >= threshold;
+        const prevScore = existing ? Number(existing.score ?? 0) : -1;
+        const prevStars = existing ? Number(existing.stars ?? 0) : 0;
+        const prevXp = existing ? Math.max(0, Number(existing.xp ?? 0)) : 0;
+        const prevCleared = Boolean(existing) && prevScore >= threshold;
+
+        let rewardXp = 0;
+        let row = existing;
+
+        if (mockDbFlags.failNextRpc) {
+          mockDbFlags.failNextRpc = false;
+          throw new Error('simulated database write failure inside transaction');
+        }
+
+        if (!existing) {
+          rewardXp = cleared ? Math.max(0, baseReward) : 0;
+          row = {
+            id: `play_scores-${db.play_scores.length + 1}`,
+            user_id: userId,
+            level_id: levelId,
+            level_number: params.p_level_number,
+            score,
+            stars,
+            xp: rewardXp,
+            display_name: displayName,
+            score_verified: false,
+            xp_verified: false,
+            last_session_id: sessionId,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          db.play_scores.push(row);
+        } else if (score > prevScore) {
+          const nextStars = Math.max(prevStars, stars);
+          if (cleared) {
+            if (!prevCleared) rewardXp = Math.max(0, baseReward);
+            else if (nextStars > prevStars) rewardXp = Math.max(0, Math.round(baseReward * starMult * (nextStars - prevStars)));
+            else rewardXp = Math.max(0, Math.round(baseReward * scoreMult));
+          }
+          Object.assign(existing, {
+            level_number: params.p_level_number,
+            score,
+            stars: nextStars,
+            xp: prevXp + rewardXp,
+            display_name: displayName || existing.display_name,
+            score_verified: false,
+            xp_verified: false,
+            last_session_id: sessionId || existing.last_session_id,
+            updated_at: nowIso,
+          });
+          row = existing;
+        } else if (displayName && displayName !== existing.display_name) {
+          Object.assign(existing, { display_name: displayName, updated_at: nowIso });
+          row = existing;
+        }
+
+        if (sessionId) {
+          db.play_score_sessions.push({
+            user_id: userId,
+            session_id: sessionId,
+            level_id: levelId,
+            score,
+            reward_xp: rewardXp,
+            score_verified: false,
+            xp_verified: false,
+            created_at: nowIso,
+          });
+          db.server_reward_ledger.push({
+            user_id: userId,
+            session_id: sessionId,
+            source: 'play_score_canonical',
+            level_id: levelId,
+            reward_xp: rewardXp,
+            verified: false,
+            created_at: nowIso,
+          });
+        }
+
+        return {
+          data: [{
+            already_claimed: false,
+            reward_xp: rewardXp,
+            score: Number(row.score),
+            stars: Number(row.stars),
+            xp: Number(row.xp),
+            display_name: row.display_name ?? null,
+            score_verified: false,
+            xp_verified: false,
+            recorded_at: row.updated_at || row.created_at || nowIso,
+          }],
+          error: null,
+        };
+      } catch (err) {
+        db.play_scores = snapScores;
+        db.play_score_sessions = snapSessions;
+        db.server_reward_ledger = snapLedger;
+        return { data: null, error: { code: 'XX000', message: err.message } };
+      }
+    },
     from(table) {
       const run = (op, payload, options) => {
         const filters = [];
@@ -90,6 +247,9 @@ function createMockSupabase() {
           maybeSingle() { q._maybe = true; return q; },
           then(resolve, reject) {
             try { resolve(execute(table, q, filters)); } catch (err) { reject(err); }
+          },
+          catch(onRejected) {
+            return Promise.resolve().then(() => execute(table, q, filters)).catch(onRejected);
           },
         };
         return q;
@@ -126,6 +286,16 @@ function execute(table, q, filters) {
       updated_at: q._payload.updated_at || nowIso,
       ...q._payload,
     };
+    if (table === 'play_scores' && q._op === 'insert' && mockDbFlags.failNextPlayScoreInsert) {
+      mockDbFlags.failNextPlayScoreInsert = false;
+      return { data: null, error: { code: 'XX000', message: 'simulated play_scores insert failure' } };
+    }
+    if (table === 'play_score_sessions' && q._op === 'insert') {
+      const dup = rows.find((r) => r.user_id === row.user_id && r.session_id === row.session_id);
+      if (dup) {
+        return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint' } };
+      }
+    }
     if (q._op === 'upsert' && q._options && q._options.onConflict) {
       const keys = q._options.onConflict.split(',');
       const existing = rows.find((r) => keys.every((k) => r[k] === row[k]));
@@ -251,6 +421,81 @@ describe('authentication', () => {
     expect(res.status).toBe(200);
     expect(res.json.habits.every((h) => h.user_id === 'user-a')).toBe(true);
   });
+
+  it('hashes authCache keys with SHA-256 and never caches raw JWTs', async () => {
+    clearAuthCacheForTest();
+    setAuthCacheTtlMsForTest(15_000);
+    const res = await request('/api/habits', { token: 'token-a' });
+    expect(res.status).toBe(200);
+    const keys = getAuthCacheKeysForTest();
+    expect(keys.length).toBe(1);
+    expect(keys[0]).not.toContain('token-a');
+    expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('rejects JWTs immediately once signed exp has passed even inside authCache TTL', async () => {
+    const makeJwt = (expSeconds) => {
+      const h = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+      const p = Buffer.from(JSON.stringify({ sub: 'user-a', exp: expSeconds })).toString('base64url');
+      return `${h}.${p}.sig`;
+    };
+    const alreadyExpired = makeJwt(Math.floor(Date.now() / 1000) - 5);
+    TOKENS[alreadyExpired] = { id: 'user-a', email: 'a@example.test' };
+    try {
+      setAuthCacheTtlMsForTest(15_000);
+      const resExpired = await request('/api/habits', { token: alreadyExpired });
+      expect(resExpired.status).toBe(401);
+
+      const expSec = Math.floor(Date.now() / 1000) + 1;
+      const expiringToken = makeJwt(expSec);
+      TOKENS[expiringToken] = { id: 'user-a', email: 'a@example.test' };
+      try {
+        expect((await request('/api/habits', { token: expiringToken })).status).toBe(200);
+        const waitMs = Math.max(0, expSec * 1000 - Date.now() + 50);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        // Still well inside the 15s TTL, yet rejected immediately because JWT exp elapsed.
+        expect((await request('/api/habits', { token: expiringToken })).status).toBe(401);
+      } finally {
+        delete TOKENS[expiringToken];
+      }
+    } finally {
+      delete TOKENS[alreadyExpired];
+    }
+  });
+
+  it('bypasses authCache on sensitive score/reward/DELETE routes and evicts revoked tokens after TTL', async () => {
+    const revocable = 'token-revocable-test';
+    TOKENS[revocable] = { id: 'user-a', email: 'a@example.test' };
+    try {
+      setAuthCacheTtlMsForTest(15_000);
+      // Warm cache on standard read route.
+      expect((await request('/api/habits', { token: revocable })).status).toBe(200);
+
+      // Revoke token server-side.
+      delete TOKENS[revocable];
+
+      // Sensitive routes bypass authCache, reject immediately (401), and evict the stale entry.
+      expect((await request('/api/play/rewards/summary', { token: revocable })).status).toBe(401);
+      expect(getAuthCacheKeysForTest()).toHaveLength(0);
+      expect((await request('/api/play/score', {
+        method: 'POST',
+        token: revocable,
+        body: { levelId: 'level-calm-grounded', score: 80, sessionId: 'rev-1' },
+      })).status).toBe(401);
+      expect((await request('/api/memories/memory-a', { method: 'DELETE', token: revocable })).status).toBe(401);
+
+      // Non-sensitive route also rejects immediately when TTL is 0.
+      TOKENS[revocable] = { id: 'user-a', email: 'a@example.test' };
+      setAuthCacheTtlMsForTest(60);
+      expect((await request('/api/habits', { token: revocable })).status).toBe(200);
+      delete TOKENS[revocable];
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      expect((await request('/api/habits', { token: revocable })).status).toBe(401);
+    } finally {
+      delete TOKENS[revocable];
+      setAuthCacheTtlMsForTest(15_000);
+    }
+  });
 });
 
 describe('per-user isolation', () => {
@@ -371,7 +616,7 @@ describe('play leaderboard & score persistence', () => {
     const first = await request('/api/play/score', {
       method: 'POST',
       token: 'token-a',
-      body: { levelId: 'level-2', score: 78, stars: 2, xp: 60, displayName: 'Alice' },
+      body: { levelId: 'level-2', score: 78, stars: 2, xp: 60, sessionId: 'lb-a-1', displayName: 'Alice' },
     });
     expect(first.status).toBe(200);
     expect(first.json.ok).toBe(true);
@@ -380,7 +625,7 @@ describe('play leaderboard & score persistence', () => {
     const replay = await request('/api/play/score', {
       method: 'POST',
       token: 'token-a',
-      body: { levelId: 'level-2', score: 65, stars: 1, xp: 20 },
+      body: { levelId: 'level-2', score: 65, stars: 1, xp: 20, sessionId: 'lb-a-2' },
     });
     expect(replay.status).toBe(200);
     expect(replay.json.entry.score).toBe(78);
@@ -389,19 +634,19 @@ describe('play leaderboard & score persistence', () => {
     await request('/api/play/score', {
       method: 'POST',
       token: 'token-b',
-      body: { levelId: 'level-2', score: 91, stars: 3, xp: 100, displayName: 'Bob' },
+      body: { levelId: 'level-2', score: 91, stars: 3, xp: 100, sessionId: 'lb-b-1', displayName: 'Bob' },
     });
     await request('/api/play/score', {
       method: 'POST',
       token: 'token-c',
-      body: { levelId: 'level-2', score: 100, stars: 3, xp: 120, displayName: 'c@example.test' },
+      body: { levelId: 'level-2', score: 100, stars: 3, xp: 120, sessionId: 'lb-c-1', displayName: 'c@example.test' },
     });
 
     // Higher replay score for user-a upgrades their persisted Supabase score
     await request('/api/play/score', {
       method: 'POST',
       token: 'token-a',
-      body: { levelId: 'level-2', score: 95, stars: 3, xp: 110, displayName: 'Alice' },
+      body: { levelId: 'level-2', score: 95, stars: 3, xp: 110, sessionId: 'lb-a-3', displayName: 'Alice' },
     });
 
     const board = await request('/api/leaderboard/level-2', { token: 'token-a' });
@@ -417,19 +662,344 @@ describe('play leaderboard & score persistence', () => {
     expect(serialized).not.toContain('@example.test');
     expect(serialized).not.toContain('Private');
     expect(board.json.entries[0].email).toBeUndefined();
-    expect(db.play_scores.some((row) => row.level_number === 2)).toBe(true);
+    expect(db.play_scores.some((row) => row.level_number === 4)).toBe(true);
+  });
+
+  it('validates canonical levelId, score/xp bounds, stars derivation, and identical-score replay idempotency', async () => {
+    const unknownLevel = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-does-not-exist', score: 80, xp: 40, sessionId: 'val-1' },
+    });
+    expect(unknownLevel.status).toBe(400);
+
+    const missingSession = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-2', score: 80, xp: 40 },
+    });
+    expect(missingSession.status).toBe(400);
+
+    const outOfRangeScore = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-2', score: 150, xp: 40, sessionId: 'val-2' },
+    });
+    expect(outOfRangeScore.status).toBe(400);
+
+    const stringScore = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-2', score: '90', xp: 40, sessionId: 'val-3' },
+    });
+    expect(stringScore.status).toBe(400);
+
+    const negativeXp = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-2', score: 80, xp: -5, sessionId: 'val-4' },
+    });
+    expect(negativeXp.status).toBe(400);
+
+    const excessiveXp = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-2', score: 80, xp: 999999, sessionId: 'val-5' },
+    });
+    expect(excessiveXp.status).toBe(400);
+
+    // Client attempts to spoof stars=3, levelNumber=99, and xp=180 for level-calm-grounded (level 1, threshold 60, xpReward 40)
+    const first = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', levelNumber: 99, score: 62, stars: 3, xp: 180, sessionId: 'sess-a-1', displayName: 'Alice' },
+    });
+    expect(first.status).toBe(200);
+    expect(first.json.scoreVerified).toBe(false);
+    expect(first.json.xpVerified).toBe(false);
+    expect(first.json.xpSource).toBe('canonical_level_rules');
+    expect(first.json.alreadyClaimed).toBe(false);
+    expect(first.json.rewardXp).toBe(40);
+    expect(first.json.entry.stars).toBe(1);
+    expect(first.json.entry.xp).toBe(40);
+    expect(first.json.entry.xpVerified).toBe(false);
+    const createdRow = db.play_scores.find((r) => r.level_id === 'level-calm-grounded');
+    expect(createdRow.level_number).toBe(1);
+    expect(createdRow.xp).toBe(40);
+    const originalRecordedAt = first.json.entry.recordedAt;
+
+    // Duplicate sessionId retry must be idempotent even if score/xp are inflated
+    const dupSession = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 99, stars: 3, xp: 180, sessionId: 'sess-a-1' },
+    });
+    expect(dupSession.status).toBe(200);
+    expect(dupSession.json.alreadyClaimed).toBe(true);
+    expect(dupSession.json.rewardXp).toBe(0);
+    expect(dupSession.json.entry.score).toBe(62);
+    expect(dupSession.json.entry.xp).toBe(40);
+    expect(dupSession.json.entry.recordedAt).toBe(originalRecordedAt);
+
+    // Different sessionId with identical score must not overwrite stored xp/stars/timestamp
+    const sameScoreReplay = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 62, stars: 3, xp: 180, sessionId: 'sess-a-2' },
+    });
+    expect(sameScoreReplay.status).toBe(200);
+    expect(sameScoreReplay.json.alreadyClaimed).toBe(false);
+    expect(sameScoreReplay.json.rewardXp).toBe(0);
+    expect(sameScoreReplay.json.entry.xp).toBe(40);
+    expect(sameScoreReplay.json.entry.recordedAt).toBe(originalRecordedAt);
+
+    // Lower score replay must not reduce best score, stars, or xp
+    const lowerReplay = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 30, stars: 0, xp: 10, sessionId: 'sess-a-3' },
+    });
+    expect(lowerReplay.status).toBe(200);
+    expect(lowerReplay.json.rewardXp).toBe(0);
+    expect(lowerReplay.json.entry.score).toBe(62);
+    expect(lowerReplay.json.entry.stars).toBe(1);
+    expect(lowerReplay.json.entry.xp).toBe(40);
+
+    // Higher replay (+1 star: 1 -> 2) awards only canonical star-improvement XP: round(40 * 0.2 * 1) = 8
+    const starUpgrade = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 70, xp: 180, sessionId: 'sess-a-4' },
+    });
+    expect(starUpgrade.status).toBe(200);
+    expect(starUpgrade.json.rewardXp).toBe(8);
+    expect(starUpgrade.json.entry.stars).toBe(2);
+    expect(starUpgrade.json.entry.xp).toBe(48);
+
+    // Higher replay (same stars: 2 -> 2) awards only canonical score-improvement XP: round(40 * 0.1) = 4
+    const scoreUpgrade = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 71, xp: 180, sessionId: 'sess-a-5' },
+    });
+    expect(scoreUpgrade.status).toBe(200);
+    expect(scoreUpgrade.json.rewardXp).toBe(4);
+    expect(scoreUpgrade.json.entry.stars).toBe(2);
+    expect(scoreUpgrade.json.entry.xp).toBe(52);
+
+    // Cross-user isolation: user-b can reuse sessionId 'sess-a-1' independently
+    const otherUserSameSession = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-b',
+      body: { levelId: 'level-calm-grounded', score: 20, xp: 40, sessionId: 'sess-a-1' },
+    });
+    expect(otherUserSameSession.status).toBe(200);
+    expect(otherUserSameSession.json.alreadyClaimed).toBe(false);
+    // Failed score below unlockAfterScore (60) earns 0 XP even when client submits xp: 40
+    expect(otherUserSameSession.json.rewardXp).toBe(0);
+    expect(otherUserSameSession.json.entry.stars).toBe(0);
+    expect(otherUserSameSession.json.entry.xp).toBe(0);
+
+    // Cross-level reuse of the same sessionId must be rejected (409) instead of returning another level's score
+    const crossLevelReuse = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-2', score: 90, sessionId: 'sess-a-1' },
+    });
+    expect(crossLevelReuse.status).toBe(409);
+
+    // Invalid sessionId types/lengths are rejected (400)
+    const emptySession = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 80, sessionId: '   ' },
+    });
+    expect(emptySession.status).toBe(400);
+    const hugeSession = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 80, sessionId: 'x'.repeat(129) },
+    });
+    expect(hugeSession.status).toBe(400);
+  });
+
+  it('rolls back session claim on atomic RPC failure, writes server_reward_ledger, and handles cross-instance concurrency', async () => {
+    // 1. Force DB failure inside submit_play_score: must leave zero play_scores, sessions, or ledger rows.
+    mockDbFlags.failNextRpc = true;
+    const failed = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 68, xp: 180, sessionId: 'tx-retry-1' },
+    });
+    expect(failed.status).toBe(500);
+    expect(db.play_scores).toHaveLength(0);
+    expect(db.play_score_sessions).toHaveLength(0);
+    expect(db.server_reward_ledger).toHaveLength(0);
+
+    // 2. Retry with the SAME sessionId must succeed cleanly and record exactly one ledger row.
+    const retried = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 68, xp: 180, sessionId: 'tx-retry-1' },
+    });
+    expect(retried.status).toBe(200);
+    expect(retried.json.atomicMode).toBe('rpc');
+    expect(retried.json.alreadyClaimed).toBe(false);
+    expect(retried.json.rewardXp).toBe(40);
+    expect(db.play_scores).toHaveLength(1);
+    expect(db.play_score_sessions).toHaveLength(1);
+    expect(db.server_reward_ledger).toHaveLength(1);
+    expect(db.server_reward_ledger[0]).toMatchObject({
+      user_id: 'user-a',
+      session_id: 'tx-retry-1',
+      source: 'play_score_canonical',
+      level_id: 'level-calm-grounded',
+      reward_xp: 40,
+      verified: false,
+    });
+
+    // 3. Two separate backend instances submitting concurrently against the shared DB stay atomic.
+    vi.resetModules();
+    const { default: secondModule } = await import('../server.js');
+    secondModule.setSupabaseClient(createMockSupabase());
+    const secondServer = await new Promise((resolve) => {
+      const s = secondModule.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const secondUrl = `http://127.0.0.1:${secondServer.address().port}`;
+      const [a, b] = await Promise.all([
+        fetch(`${baseUrl}/api/play/score`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-b' },
+          body: JSON.stringify({ levelId: 'level-calm-grounded', score: 65, xp: 180, sessionId: 'multi-1' }),
+        }).then((r) => r.json()),
+        fetch(`${secondUrl}/api/play/score`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-b' },
+          body: JSON.stringify({ levelId: 'level-calm-grounded', score: 65, xp: 180, sessionId: 'multi-2' }),
+        }).then((r) => r.json()),
+      ]);
+      expect(a.atomicMode).toBe('rpc');
+      expect(b.atomicMode).toBe('rpc');
+      expect(db.play_scores.filter((r) => r.user_id === 'user-b')).toHaveLength(1);
+      expect(a.rewardXp + b.rewardXp).toBe(40);
+    } finally {
+      await new Promise((resolve) => secondServer.close(resolve));
+    }
+  });
+
+  it('fallback path does not poison sessionId when play_scores insert fails before session claim', async () => {
+    mockDbFlags.rpcMissing = true;
+    mockDbFlags.failNextPlayScoreInsert = true;
+    try {
+      const failed = await request('/api/play/score', {
+        method: 'POST',
+        token: 'token-a',
+        body: { levelId: 'level-calm-grounded', score: 65, sessionId: 'fb-retry-1' },
+      });
+      expect(failed.status).toBe(500);
+      expect(db.play_scores).toHaveLength(0);
+      expect(db.play_score_sessions).toHaveLength(0);
+
+      const retried = await request('/api/play/score', {
+        method: 'POST',
+        token: 'token-a',
+        body: { levelId: 'level-calm-grounded', score: 65, sessionId: 'fb-retry-1' },
+      });
+      expect(retried.status).toBe(200);
+      expect(retried.json.atomicMode).toBe('fallback_non_transactional');
+      expect(retried.json.alreadyClaimed).toBe(false);
+      expect(retried.json.rewardXp).toBe(40);
+      expect(db.play_score_sessions).toHaveLength(1);
+    } finally {
+      mockDbFlags.rpcMissing = false;
+      mockDbFlags.failNextPlayScoreInsert = false;
+    }
+  });
+
+  it('serializes concurrent duplicate submissions without creating duplicate rows or double XP', async () => {
+    const levelId = 'level-calm-grounded';
+    const [r1, r2, r3] = await Promise.all([
+      request('/api/play/score', {
+        method: 'POST',
+        token: 'token-c',
+        body: { levelId, score: 65, xp: 180, sessionId: 'race-1' },
+      }),
+      request('/api/play/score', {
+        method: 'POST',
+        token: 'token-c',
+        body: { levelId, score: 65, xp: 180, sessionId: 'race-1' },
+      }),
+      request('/api/play/score', {
+        method: 'POST',
+        token: 'token-c',
+        body: { levelId, score: 65, xp: 180, sessionId: 'race-2' },
+      }),
+    ]);
+
+    expect([r1.status, r2.status, r3.status]).toEqual([200, 200, 200]);
+    const userRows = db.play_scores.filter((r) => r.user_id === 'user-c' && r.level_id === levelId);
+    expect(userRows).toHaveLength(1);
+    expect(userRows[0].xp).toBe(40);
+    const totalAwarded = r1.json.rewardXp + r2.json.rewardXp + r3.json.rewardXp;
+    expect(totalAwarded).toBe(40);
+  });
+
+  it('fails closed in production when submit_play_score RPC is missing and exposes owner-only reward summary', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    mockDbFlags.rpcMissing = true;
+    try {
+      const blocked = await request('/api/play/score', {
+        method: 'POST',
+        token: 'token-a',
+        body: { levelId: 'level-calm-grounded', score: 80, sessionId: 'prod-block-1' },
+      });
+      expect(blocked.status).toBe(503);
+      expect(blocked.json.atomicMode).toBe('unavailable');
+      expect(db.play_scores).toHaveLength(0);
+      expect(db.server_reward_ledger).toHaveLength(0);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+      mockDbFlags.rpcMissing = false;
+    }
+
+    // With RPC available, record a score then verify /api/play/rewards/summary enforces auth + ownership.
+    const saved = await request('/api/play/score', {
+      method: 'POST',
+      token: 'token-a',
+      body: { levelId: 'level-calm-grounded', score: 70, xp: 180, sessionId: 'sum-a-1' },
+    });
+    expect(saved.status).toBe(200);
+
+    const unauth = await request('/api/play/rewards/summary');
+    expect(unauth.status).toBe(401);
+
+    const crossUser = await request('/api/play/rewards/summary?userId=user-b', { token: 'token-a' });
+    expect(crossUser.status).toBe(403);
+
+    const own = await request('/api/play/rewards/summary', { token: 'token-a' });
+    expect(own.status).toBe(200);
+    expect(own.json).toEqual({
+      userId: 'user-a',
+      serverDerivedXp: 40,
+      verifiedXp: 0,
+      entriesCount: 1,
+      clientStateAuthoritative: false,
+      trustModel: 'server_ledger_canonical_unverified_scores',
+    });
   });
 
   it('persists multi-user leaderboard across server restarts using Supabase instead of local JSON', async () => {
     await request('/api/play/score', {
       method: 'POST',
       token: 'token-a',
-      body: { levelId: 'level-5', score: 84, stars: 2, xp: 75, displayName: 'Alice' },
+      body: { levelId: 'level-5', score: 84, stars: 2, xp: 75, sessionId: 'rst-a-1', displayName: 'Alice' },
     });
     await request('/api/play/score', {
       method: 'POST',
       token: 'token-b',
-      body: { levelId: 'level-5', score: 96, stars: 3, xp: 115 }, // tests profiles.full_name fallback
+      body: { levelId: 'level-5', score: 96, stars: 3, xp: 115, sessionId: 'rst-b-1' }, // tests profiles.full_name fallback
     });
 
     // Simulate full backend restart by resetting module registry and re-importing server.js
@@ -449,8 +1019,26 @@ describe('play leaderboard & score persistence', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.entries).toHaveLength(2);
-      expect(body.entries[0]).toMatchObject({ user_id: 'user-b', name: 'Bob', score: 96, stars: 3, xp: 115 });
-      expect(body.entries[1]).toMatchObject({ user_id: 'user-a', name: 'Alice', score: 84, stars: 2, xp: 75 });
+      expect(body.entries[0]).toMatchObject({
+        user_id: 'user-b',
+        name: 'Bob',
+        score: 96,
+        stars: 3,
+        xp: 70,
+        score_verified: false,
+        xp_verified: false,
+        xp_source: 'canonical_level_rules',
+      });
+      expect(body.entries[1]).toMatchObject({
+        user_id: 'user-a',
+        name: 'Alice',
+        score: 84,
+        stars: 3,
+        xp: 70,
+        score_verified: false,
+        xp_verified: false,
+        xp_source: 'canonical_level_rules',
+      });
     } finally {
       await new Promise((resolve) => restartedServer.close(resolve));
     }
@@ -532,5 +1120,84 @@ describe('mobile recording upload and analysis synchronization', () => {
     expect(ownerRes.json.analysis.confidenceScore).toBeNull();
     expect(ownerRes.json.analysis.toneScore).toBeNull();
     expect(ownerRes.json.analysis.unavailableMetrics).toEqual(['confidence', 'tone']);
+  });
+
+  it('exposes additive error on failed recordings and null error on non-failed recordings', async () => {
+    db.recordings.push(
+      {
+        id: 'rec-fail-reason',
+        user_id: 'user-a',
+        title: 'Failed via worker',
+        status: 'failed',
+        duration_seconds: 12,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:01:00Z',
+        metadata: { source: 'android', failure_reason: 'Analysis worker exited with code 2.' },
+      },
+      {
+        id: 'rec-fail-meta-error',
+        user_id: 'user-a',
+        title: 'Failed via explicit error',
+        status: 'failed',
+        duration_seconds: 8,
+        created_at: '2026-01-02T00:00:00Z',
+        updated_at: '2026-01-02T00:01:00Z',
+        metadata: { error: 'No speech detected', failure_reason: 'Fallback reason' },
+      },
+      {
+        id: 'rec-ok',
+        user_id: 'user-a',
+        title: 'Healthy row',
+        status: 'uploaded',
+        duration_seconds: 15,
+        created_at: '2026-01-03T00:00:00Z',
+        updated_at: '2026-01-03T00:01:00Z',
+        metadata: { error: 'stale diagnostic should be ignored' },
+      }
+    );
+
+    const detailFail = await request('/api/recordings/rec-fail-reason', { token: 'token-a' });
+    expect(detailFail.status).toBe(200);
+    expect(detailFail.json.error).toBe('Analysis worker exited with code 2.');
+
+    const detailExplicit = await request('/api/recordings/rec-fail-meta-error', { token: 'token-a' });
+    expect(detailExplicit.status).toBe(200);
+    expect(detailExplicit.json.error).toBe('No speech detected');
+
+    const detailOk = await request('/api/recordings/rec-ok', { token: 'token-a' });
+    expect(detailOk.status).toBe(200);
+    expect(detailOk.json.error).toBeNull();
+
+    const listRes = await request('/api/recordings', { token: 'token-a' });
+    expect(listRes.status).toBe(200);
+    const byId = Object.fromEntries(listRes.json.recordings.map((r) => [r.id, r]));
+    expect(byId['rec-fail-reason'].error).toBe('Analysis worker exited with code 2.');
+    expect(byId['rec-fail-meta-error'].error).toBe('No speech detected');
+    expect(byId['rec-ok'].error).toBeNull();
+  });
+
+  it('keeps /api/chat SSE default for web while returning JSON when stream=false', async () => {
+    const sseRes = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer token-a',
+      },
+      body: JSON.stringify({ message: 'How can I pace myself better?' }),
+    });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+    const sseBody = await sseRes.text();
+    expect(sseBody).toContain('data: ');
+    expect(sseBody).toContain('data: [DONE]');
+
+    const jsonRes = await request('/api/chat', {
+      method: 'POST',
+      token: 'token-a',
+      body: { message: 'How can I pace myself better?', stream: false },
+    });
+    expect(jsonRes.status).toBe(200);
+    expect(typeof jsonRes.json.response).toBe('string');
+    expect(jsonRes.json.response.length).toBeGreaterThan(0);
   });
 });

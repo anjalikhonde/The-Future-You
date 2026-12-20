@@ -1175,10 +1175,13 @@ GEMINI_API_KEY=your_gemini_key               # optional; server falls back
 ### 12.4 Verify Your Setup
 
 ```bash
-npm run build    # production build must pass (Vite)
-npm run test -- run  # Vitest suite, one-shot (23 tests green)
-npm run lint     # ESLint (repo has pre-existing warnings; add no new ones)
-npm run preview  # serve the production build locally
+npm run content:check          # shared-content validation, tests, Android asset parity
+cd frontend
+npx tsc --noEmit               # TypeScript typecheck
+npm test -- --run              # Vitest suite, one-shot
+npm run build                  # production build must pass (Vite)
+npm run lint                   # ESLint (repo has pre-existing warnings; add no new ones)
+npm run preview                # serve the production build locally
 ```
 
 ---
@@ -1187,13 +1190,24 @@ npm run preview  # serve the production build locally
 
 ```
 The-Future-You/
-├── 📂 frontend/                     # React Application (v1.7.0)
+├── 📂 frontend/                     # React + Vite + TypeScript website (shared-content consumer)
 │   └── src/
-│       ├── components/              # ~97 component files (incl. ui/, companion/, home/)
-│       ├── pages/                   # 21 page modules (19 routes + NotFound)
+│       ├── components/              # UI incl. ui/, companion/, learn/, play/, home/
+│       ├── pages/                   # Route pages (Learn, Play, Dashboard, ...)
 │       ├── hooks/                   # useRecordings, usePoseDetection
-│       ├── contexts/                # Auth, Onboarding
-│       └── lib/companion/           # Gemini client, context assembler, types
+│       ├── contexts/                # Auth, Onboarding, Play
+│       ├── data/                    # Shared-content adapters (learnCourse, learnProgress, playLevels)
+│       └── lib/                     # Single Supabase client, cloudProgress, shared-content loader, companion/
+│
+├── 📂 future-you-android/           # Native Kotlin + Jetpack Compose app (Room, WorkManager, Hilt)
+│   └── app/src/main/assets/shared-content/   # Synced offline catalogs (5 files)
+│
+├── 📂 shared-content/               # Canonical curriculum, play levels, scoring, schemas, test vectors
+│   ├── learn/                       # 18 lessons (7-card contract) + additive Web course-blocks.json
+│   ├── play/                        # 18 levels, 35 badges, quick quizzes
+│   ├── scoring/                     # play-scoring.json, progression.json, test-vectors.json
+│   ├── schemas/                     # Draft 2020-12 JSON Schemas
+│   └── scripts/                     # validate.mjs, validate.test.mjs, sync-android-assets.mjs
 │
 ├── 📂 backend/
 │   ├── local-processor/
@@ -1211,11 +1225,14 @@ The-Future-You/
 │       └── requirements.txt         # Phase 2 Python deps
 │
 ├── 📂 supabase-organized/
-│   └── supabase/
-│       ├── functions/               # 14 Edge Functions (+ _shared helper)
-│       └── migrations/              # SQL migration files (14 tables)
+│   ├── supabase/
+│   │   ├── functions/               # 14 Edge Functions (+ _shared helper)
+│   │   └── migrations/              # 23 canonical SQL migrations (RLS, grants, submit_play_score RPC)
+│   └── tests/                       # Local PostgreSQL 17 RPC/RLS & Express E2E tests
 │
 ├── 📂 docs/
+│   ├── architecture/                # Architecture, content/scoring/data/sync/auth contracts
+│   ├── team/TEAM_WORKFLOW.md        # Branching & collaboration workflow
 │   ├── ROADMAP_v2.0.md
 │   ├── QUICK_START.md
 │   ├── MEMORY_SYSTEM.md             # World-class memory design

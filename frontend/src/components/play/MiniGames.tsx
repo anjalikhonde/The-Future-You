@@ -5,6 +5,15 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
 import type { ChoiceItem, OrderItem, PlayLevel, QuizItem } from '@/data/playLevels';
+import {
+  FILLER_WORDS,
+  QUIZ_LIVES,
+  QUIZ_SECONDS,
+  clampScore,
+  computeBreathingScore,
+  computeFillerHuntScore,
+  computeQuizScore,
+} from '@/lib/playScoring';
 
 interface StageProps {
   onFinish: (score: number) => void;
@@ -19,13 +28,9 @@ const shuffle = <T,>(items: T[]): T[] => {
   return copy;
 };
 
-const clampScore = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
-
 /* ------------------------------------------------------------------ */
 /* 1. Swipe quiz — "Does this line follow the rule?"                  */
 /* ------------------------------------------------------------------ */
-
-const QUIZ_SECONDS = 8;
 
 function QuizStage({ items, onFinish }: StageProps & { items: QuizItem[] }) {
   const [index, setIndex] = useState(0);
@@ -33,7 +38,7 @@ function QuizStage({ items, onFinish }: StageProps & { items: QuizItem[] }) {
   const [picked, setPicked] = useState<boolean | 'timeout' | null>(null);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
-  const [lives, setLives] = useState(3);
+  const [lives, setLives] = useState(QUIZ_LIVES);
   const [timeLeft, setTimeLeft] = useState(QUIZ_SECONDS);
   const [points, setPoints] = useState(0);
   const [flash, setFlash] = useState<'hit' | 'miss' | null>(null);
@@ -57,10 +62,7 @@ function QuizStage({ items, onFinish }: StageProps & { items: QuizItem[] }) {
   }, [index, item, picked, lives]);
 
   const finishGame = useCallback((finalCorrect: number, best: number, finalPoints: number) => {
-    const base = (finalCorrect / total) * 100;
-    const bonus = Math.min(10, best * 2);
-    const ptsBonus = Math.min(6, Math.floor(finalPoints / 40));
-    onFinish(clampScore(base * 0.88 + bonus + ptsBonus));
+    onFinish(computeQuizScore(finalCorrect, total, best, finalPoints));
   }, [onFinish, total]);
 
   useEffect(() => {
@@ -120,7 +122,7 @@ function QuizStage({ items, onFinish }: StageProps & { items: QuizItem[] }) {
           </span>
           <span className="text-violet-600 font-bold">{points} pts</span>
           <span className="tracking-tight" aria-label={`${lives} lives`}>
-            {Array.from({ length: 3 }).map((_, i) => (
+            {Array.from({ length: QUIZ_LIVES }).map((_, i) => (
               <span key={i} className={i < lives ? '' : 'opacity-25'}>{'\u2764'}</span>
             ))}
           </span>
@@ -321,33 +323,68 @@ function OrderStage({ items, onFinish, prompt }: StageProps & { items: OrderItem
 /* 3. Karaoke reading                                                  */
 /* ------------------------------------------------------------------ */
 
-const LINE_SECONDS = 6;
+export const LINE_SECONDS = 6;
+const LINE_DURATION_MS = LINE_SECONDS * 1000;
 
-function KaraokeStage({ phrases, onFinish }: StageProps & { phrases: string[] }) {
+export function KaraokeStage({
+  phrases,
+  onFinish,
+  paused = false,
+}: StageProps & { phrases: string[]; paused?: boolean }) {
   const [index, setIndex] = useState(0);
   const [nailed, setNailed] = useState<boolean[]>([]);
-  const [lives, setLives] = useState(3);
-  const done = index >= phrases.length;
-  const progress = Math.round((index / phrases.length) * 100);
+  const [lives, setLives] = useState(QUIZ_LIVES);
+  const totalPhrases = phrases.length;
+  const done = totalPhrases === 0 || index >= totalPhrases;
+  const progress = totalPhrases === 0 ? 100 : Math.round((Math.min(index, totalPhrases) / totalPhrases) * 100);
   const nailedCount = nailed.filter(Boolean).length;
+  const remainingMsRef = useRef<number>(LINE_DURATION_MS);
+  const timerStartRef = useRef<number | null>(null);
+  const resolvedIndexRef = useRef<number>(-1);
+  const finishedRef = useRef(false);
+
+  // Reset per-line countdown whenever the active line changes.
+  useEffect(() => {
+    remainingMsRef.current = LINE_DURATION_MS;
+    timerStartRef.current = null;
+  }, [index, totalPhrases]);
 
   // Each current line must be nailed within LINE_SECONDS, otherwise it is skipped.
   useEffect(() => {
-    if (index >= phrases.length) return;
-    const t = window.setTimeout(() => {
+    if (done || paused) return;
+    const delayMs = Math.max(0, remainingMsRef.current);
+    timerStartRef.current = Date.now();
+    const timer = window.setTimeout(() => {
+      timerStartRef.current = null;
+      remainingMsRef.current = LINE_DURATION_MS;
+      if (resolvedIndexRef.current === index) return;
+      resolvedIndexRef.current = index;
       setNailed((prev) => [...prev, false]);
       setLives((l) => Math.max(0, l - 1));
       setIndex((i) => i + 1);
-    }, LINE_SECONDS);
-    return () => window.clearTimeout(t);
-  }, [index]);
+    }, delayMs);
+    return () => {
+      window.clearTimeout(timer);
+      if (timerStartRef.current !== null) {
+        const elapsed = Date.now() - timerStartRef.current;
+        remainingMsRef.current = Math.max(0, delayMs - elapsed);
+        timerStartRef.current = null;
+      }
+    };
+  }, [index, done, paused, totalPhrases]);
 
   const next = () => {
     if (done) {
-      const score = clampScore((nailedCount / phrases.length) * 100);
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      const score = totalPhrases === 0 ? 0 : clampScore((nailedCount / totalPhrases) * 100);
       onFinish(score);
       return;
     }
+    if (resolvedIndexRef.current === index) return;
+    resolvedIndexRef.current = index;
+    timerStartRef.current = null;
+    remainingMsRef.current = LINE_DURATION_MS;
     setNailed((prev) => [...prev, true]);
     setIndex((i) => i + 1);
   };
@@ -358,7 +395,7 @@ function KaraokeStage({ phrases, onFinish }: StageProps & { phrases: string[] })
         <span className="rounded-full bg-emerald-100 text-emerald-700 px-2.5 py-1">MISSION: Clear the lines</span>
         <span className="flex items-center gap-2">
           <span className="tracking-tight" aria-label={`${lives} lives`}>
-            {Array.from({ length: 3 }).map((_, i) => (
+            {Array.from({ length: QUIZ_LIVES }).map((_, i) => (
               <span key={i} className={i < lives ? '' : 'opacity-25'}>{'\u2764'}</span>
             ))}
           </span>
@@ -515,7 +552,7 @@ function BreathingStage({ onFinish, showCamera, challenges }: StageProps & { sho
   const hits = hitSteps.filter(Boolean).length;
   const calmMeter = Math.round((elapsed / BREATH_TOTAL) * 60 + (hits / BREATH_STEPS.length) * 40);
   // tougher scoring: need good syncs
-  const score = clampScore(30 + hits * 15 + Math.min(5, bestCombo) * 2 + (hits === 4 ? 10 : 0));
+  const score = computeBreathingScore(hits, bestCombo);
 
   const tips = BREATH_COACHING[current.label] || BREATH_COACHING['Breathe in'];
   const tip = challenges && challenges.length > 0
@@ -857,8 +894,6 @@ function PostureHoldStage({ onFinish, challenges }: StageProps & { challenges: s
 /* 6. Filler hunt                                                      */
 /* ------------------------------------------------------------------ */
 
-const FILLER_WORDS = new Set(['um', 'uh', 'like', 'basically', 'so', 'you', 'know', 'actually', 'literally', 'right']);
-
 function FillerHuntStage({ text, onFinish }: StageProps & { text: string }) {
   const words = useMemo(() => text.split(/\s+/).filter(Boolean), [text]);
   const fillerIndexes = useMemo(
@@ -886,7 +921,7 @@ function FillerHuntStage({ text, onFinish }: StageProps & { text: string }) {
         ([index, hit]) => hit && !fillerIndexes.has(Number(index))
       ).length;
       setFinished(true);
-      onFinish(clampScore((found / Math.max(1, fillerIndexes.size)) * 100 - wrong * 8));
+      onFinish(computeFillerHuntScore(found, fillerIndexes.size, wrong));
     },
     [fillerIndexes, onFinish, tapped]
   );
@@ -1177,8 +1212,25 @@ export function MiniGameStage({ level, onFinish }: { level: PlayLevel; onFinish:
         return <PitchBuilderStage choices={game.choices ?? []} onFinish={onFinish} />;
       case 'curveball':
         return <CurveballStage topics={game.topics ?? []} onFinish={onFinish} />;
+      case 'unsupported':
       default:
-        return <KaraokeStage phrases={game.phrases ?? ['Speak clearly for 20 seconds.']} onFinish={onFinish} />;
+        return (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-amber-200/70 bg-amber-50/60 dark:bg-amber-950/20 p-4 space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                Guided Practice Mode
+              </p>
+              <p className="text-sm font-semibold text-foreground">{level.title}</p>
+              <p className="text-sm text-muted-foreground">{game.prompt || level.prompt}</p>
+              <p className="text-xs text-muted-foreground">
+                This interactive mechanic requires a newer app version. Review the prompt and complete a guided practice round when ready.
+              </p>
+            </div>
+            <Button className="w-full font-bold" onClick={() => onFinish(100)}>
+              I practiced this — continue <ArrowRight className="h-4 w-4 ml-1.5" />
+            </Button>
+          </div>
+        );
     }
   };
 

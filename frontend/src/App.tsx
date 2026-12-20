@@ -35,13 +35,12 @@ const About = lazy(() => import("./pages/About"));
 const Contact = lazy(() => import("./pages/Contact"));
 const Analysis = lazy(() => import("./pages/Analysis"));
 
-const FillerWordsLesson = lazy(() => import("./pages/FillerWordsLesson")); // load the lesson page only when visited
-const PaceLesson = lazy(() => import("./pages/PaceLesson")); // load lesson 2 only when visited
-const PostureLesson = lazy(() => import("./pages/PostureLesson")); // load lesson 3 only when visited
-const VoiceLesson = lazy(() => import("./pages/VoiceLesson")); // load lesson 4 only when visited
-const ToneLesson = lazy(() => import("./pages/ToneLesson")); // load lesson 5 only when visited
-const StructureLesson = lazy(() => import("./pages/StructureLesson")); // load lesson 6 only when visited
-const FlashLessonPage = lazy(() => import("./pages/FlashLessonPage")); // our flashcard lesson page
+const LearnLessonPage = lazy(() => import("./pages/LearnLessonPage")); // canonical course lesson page (PR #33 integrated)
+const LegacyFlashLessonRedirect = lazy(() =>
+  import("./pages/LearnLessonPage").then(({ LegacyFlashLessonRedirect: Redirect }) => ({
+    default: Redirect,
+  }))
+);
 
 const queryClient = new QueryClient();
 
@@ -145,21 +144,30 @@ const App = () => (
                   </ProtectedRoute>
                 } 
               />
-              {/* TODO: wrap in ProtectedRoute before the final version (public only while developing) */}
-              <Route path="/learn/cutting-filler-words" element={<FillerWordsLesson />} /> {/* this URL shows lesson 1 */}
-              <Route path="/learn/finding-your-pace" element={<PaceLesson />} /> {/* this URL shows lesson 2 */}
-              <Route path="/learn/posture-and-body-language" element={<PostureLesson />} /> {/* this URL shows lesson 3 */}
-              <Route path="/learn/voice-energy-and-volume" element={<VoiceLesson />} /> {/* this URL shows lesson 4 */}
-              <Route path="/learn/tone-and-expression" element={<ToneLesson />} /> {/* this URL shows lesson 5 */}
-              <Route path="/learn/structuring-your-thoughts" element={<StructureLesson />} /> {/* this URL shows lesson 6 */}
-              <Route path="/learn/flash/:id" element={<FlashLessonPage />} /> {/* any flashcard lesson by id */}
-             <Route 
-                path="/learn" 
+              {/* Legacy /learn/<old-id> and /learn/flash/:id URLs redirect through the canonical lesson route. */}
+              <Route
+                path="/learn/flash/:lessonId"
+                element={
+                  <ProtectedRoute>
+                    <LegacyFlashLessonRedirect />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/learn/:lessonId"
+                element={
+                  <ProtectedRoute>
+                    <LearnLessonPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/learn"
                 element={
                   <ProtectedRoute>
                     <Learn />
                   </ProtectedRoute>
-                } 
+                }
               />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />

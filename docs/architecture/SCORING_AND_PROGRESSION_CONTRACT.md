@@ -1,8 +1,8 @@
-# Scoring and Progression Contract (Stage 3)
+# Scoring and Progression Contract
 
 > Authoritative specification for score calculation, stars, XP rewards, streak multipliers, player ranks, badge eligibility, server-side reward verification, and auditable XP accounting across Website (`frontend/`), Native Android (`future-you-android/`), and Backend (`backend/local-processor/`).
 >
-> Related docs: [ARCHITECTURE.md](./ARCHITECTURE.md), [CONTENT_CONTRACTS.md](./CONTENT_CONTRACTS.md), [STAGE3_FINAL_SIGNOFF_AND_CUTOVER_CHECKLIST.md](./STAGE3_FINAL_SIGNOFF_AND_CUTOVER_CHECKLIST.md).
+> Related docs: [ARCHITECTURE.md](./ARCHITECTURE.md), [CONTENT_CONTRACTS.md](./CONTENT_CONTRACTS.md), [SUPABASE_DATA_CONTRACT.md](./SUPABASE_DATA_CONTRACT.md).
 
 ---
 
@@ -112,8 +112,8 @@ Both `computeXpTrustBreakdown` in `playScoring.ts` and `PlayScoring.kt` preserve
 
 ---
 
-## 6. Known Rollout & Follow-Up Boundaries
+## 6. Rollout and Follow-Up Boundaries
 
-- **Backend & Website cutover**: Production Supabase migrations `20261218000001..004` are verified live (`23/23`), but deploying the Stage 3 backend (`backend/local-processor`) and promoting the Stage 3 website (`frontend/`) require explicit operator approval.
-- **Unverified legacy client compatibility**: Legacy `origin/main` web clients do not send `sessionId` and will receive HTTP `400` after Stage 3 backend deployment; promote the Stage 3 web build simultaneously.
-- **Local telemetry verification**: Future independent audio/video telemetry verification is required before `score_verified` / `xp_verified` can transition from `false` to `true`.
+- **Production cutover:** The repository defines 23 canonical migrations, including `20261218000001..004`; this document does not assert externally verified production state. Apply production migrations only through the mandatory checklist in [docs/deployment/DEPLOYMENT.md](../deployment/DEPLOYMENT.md) (verified backup/PITR, read-only preflight, explicit owner approval, post-deploy checks, and recovery plan). Deploying the backend (`backend/local-processor`) and promoting the matching website (`frontend/`) build still require explicit operator approval.
+- **Legacy client compatibility:** Legacy web clients that do not send `sessionId` receive HTTP `400` from `/api/play/score`; promote the matching website build alongside the backend release.
+- **Local telemetry verification:** Independent audio/video telemetry verification is required before `score_verified` / `xp_verified` can transition from `false` to `true`.

@@ -1,6 +1,6 @@
-# Target Cross-Platform Architecture (Stage 1)
+# Cross-Platform Architecture
 
-> Status: Authoritative target architecture for *The Future You* across Website (`frontend/`), Native Android (`future-you-android/`), Shared Contracts (`shared-content/`), Supabase (`supabase-organized/`), and Backend AI Services (`backend/`).
+> Authoritative architecture for *The Future You* across Website (`frontend/`), Native Android (`future-you-android/`), Shared Contracts (`shared-content/`), Supabase (`supabase-organized/`), and Backend AI Services (`backend/`).
 
 ---
 
@@ -106,7 +106,7 @@ Owns:
 - Global/session leaderboard submissions (`play_scores`) and recording/coaching tables (`recordings`, `feedback`, `transcripts`, `habits`, `habit_logs`, `companion_messages`, `reflections_memories`, `events_analytics`, etc.).
 - Strict RLS policies ensuring user isolation and canonical migrations exclusively under `supabase-organized/supabase/migrations/`.
 
-### E. Existing Node & Python Backend (`backend/`)
+### E. Node & Python Backend (`backend/`)
 Owns:
 - Video/audio recording ingestion, transcription orchestration, and NLP/speech evaluation (`backend/local-processor/server.js`, `backend/ai_engine/`).
 - JWT verification against Supabase JWKS/Auth, authoritative server-side Play evaluation (`backend/local-processor/scoring.js`), and server-mediated `play_scores` leaderboard queries/submissions.

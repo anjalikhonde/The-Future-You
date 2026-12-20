@@ -88,7 +88,7 @@ Write-Host "1. Set environment variables in Supabase Dashboard" -ForegroundColor
 Write-Host "2. Test with: SELECT * FROM send_pending_notifications();" -ForegroundColor White
 Write-Host "3. Upload a test video and check email delivery" -ForegroundColor White
 Write-Host ""
-Write-Host "📚 Full guide: supabase-organized\EMAIL_NOTIFICATIONS_SETUP.md" -ForegroundColor Cyan
+Write-Host "📚 Full guide: docs/deployment/DEPLOYMENT.md" -ForegroundColor Cyan
 Write-Host ""
 
 Set-Location ..

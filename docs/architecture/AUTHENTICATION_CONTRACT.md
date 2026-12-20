@@ -1,4 +1,4 @@
-# Authentication & Security Contract (Stage 6)
+# Authentication & Security Contract
 
 > Authoritative authentication, session lifecycle, token storage, and client security boundary contract for *The Future You* across Website (`frontend/`), Native Android (`future-you-android/`), Backend (`backend/local-processor/`), and Supabase Auth (`lgfrnuzuyammbqxcqgyo`).
 >
@@ -15,7 +15,7 @@ Both Website and Native Android authenticate against the same Supabase project (
 ## 2. Website Authentication (`frontend/`)
 
 - **Single GoTrue client:** `frontend/src/integrations/supabase/client.ts` configured with `storage: localStorage`, `persistSession: true`, `autoRefreshToken: true`.
-- **Single-client rule:** `frontend/src/lib/api.ts` re-exports `supabase` from `@/integrations/supabase/client` (Stage 5 fix), ensuring `AuthContext.tsx`, `api.ts`, `analytics.ts`, and `cloudProgress.ts` share one GoTrue instance with zero refresh/lock races.
+- **Single-client rule:** `frontend/src/lib/api.ts` re-exports `supabase` from `@/integrations/supabase/client`, ensuring `AuthContext.tsx`, `api.ts`, `analytics.ts`, and `cloudProgress.ts` share one GoTrue instance with zero refresh/lock races.
 - **Session & sign-out behavior:** `AuthContext.tsx` drives user state from Supabase Auth; Play/Learn pending queues and reward summary state isolate strictly by `userId`.
 - **Secret boundary:** Only `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID`, `VITE_LOCAL_PROCESSOR_URL`, `VITE_APP_BASE_URL`, and public client config may exist in client builds. `SUPABASE_SERVICE_ROLE_KEY` must never be present in Vercel or client bundles.
 
@@ -33,7 +33,7 @@ Both Website and Native Android authenticate against the same Supabase project (
   - Tokens stored in DataStore (`datastore/future_you_auth.preferences_pb`), encrypted with Android Keystore AES-GCM.
   - Legacy plaintext tokens are transparently migrated to AES-GCM on first read.
   - Keystore key invalidation/deletion triggers safe session clearing and `AuthExpiredException` (`AUTH_REQUIRED` state), never silent plaintext fallback.
-- **Backup exclusion (Stage 6 fix):**
+- **Backup exclusion:**
   - `res/xml/backup_rules.xml` explicitly excludes `file/datastore/future_you_auth.preferences_pb` (protects Android <= 11 Auto Backup).
   - `res/xml/data_extraction_rules.xml` explicitly excludes `file/datastore/future_you_auth.preferences_pb` from both `<cloud-backup>` and `<device-transfer>` (Keystore-bound ciphertexts cannot decrypt on a different device).
 - **Network security:** Release builds use `app/src/main/res/xml/network_security_config.xml` (no cleartext HTTP). Debug cleartext config lives strictly under `app/src/debug/`.
@@ -50,10 +50,8 @@ Both Website and Native Android authenticate against the same Supabase project (
 
 ---
 
-## 5. Verification Status
+## 5. Verification and External Requirements
 
-- `PhaseARuntimeAcceptanceTest.androidKeyStorePersistsKeyMigratesPlaintextAndHandlesInvalidatedKey` — **PASS** on physical device `CPH2751` (Android 17 / API 37).
-- `PhaseARuntimeAcceptanceTest.workManagerSchedulesUniqueWorkWithConnectedConstraintAndDeduplicates` — **PASS** on `CPH2751`.
-- `PhaseARuntimeAcceptanceTest.audioRecorderManagerEnforcesOwnershipAndReleasesOnStopAndCancel` — **PASS** on `CPH2751` (after guarding redundant `uiAutomation.grantRuntimePermission` when `RECORD_AUDIO` is already granted).
-- `AuthNonceTest` & `AuthSessionManagerTest` — verified via `testDebugUnitTest`.
-- **Requires operator verification (external):** Google Cloud Console OAuth SHA-1 allowlist for release Play Signing key and live backend host `SUPABASE_SERVICE_ROLE_KEY` presence.
+- Android instrumentation tests (`PhaseARuntimeAcceptanceTest`) cover Keystore token persistence/migration and invalidation handling, WorkManager unique work scheduling, and recording ownership/release. These require a device or emulator (`connectedDebugAndroidTest`); CI only compiles them.
+- `AuthNonceTest` and `AuthSessionManagerTest` run in `testDebugUnitTest`.
+- **Requires operator verification (external):** Google Cloud Console OAuth SHA-1 allowlist for the release Play signing key and the deployed backend's `SUPABASE_SERVICE_ROLE_KEY` presence.

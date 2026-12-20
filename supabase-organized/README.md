@@ -1,343 +1,93 @@
 # Supabase Configuration
 
-PostgreSQL database, Edge Functions, Storage, Auth, and Cron jobs.
+PostgreSQL schema, Row Level Security, grants, RPCs, Auth, Storage, and Edge Functions for *The Future You*. The SQL contract is defined in [docs/architecture/SUPABASE_DATA_CONTRACT.md](../docs/architecture/SUPABASE_DATA_CONTRACT.md).
 
 ## Structure
 
-```
+```text
 supabase-organized/
-├── functions/                    # Edge Functions (Deno)
-│   ├── process-recordings/       # Background video processing worker
-│   ├── send-email/              # Email notifications
-│   ├── waitlist/                # Waitlist signup handler
-│   ├── waitlist-confirm/        # Email confirmation handler
-│   └── waitlist-promote/        # Promote users from waitlist
-├── migrations/                   # Database migrations
-│   ├── 001_initial_schema.sql
-│   ├── 002_storage_setup.sql
-│   ├── 20241116000001_create_waitlist_tables.sql
-│   ├── 20241116000002_add_user_roles_and_uploads.sql
-│   └── 20241116000003_setup_cron_job.sql
-├── config.toml                   # Supabase local config
-├── docs/                         # Documentation
-│   ├── DATABASE_SETUP_GUIDE.md
-│   ├── PROCESSING_WORKER_SETUP.md
-│   ├── WORKER_QUICKSTART.md
-│   ├── USER_MANAGEMENT_GUIDE.md
-│   ├── JUGAAD_SETUP.md
-│   ├── REFACTORING_SUMMARY.md
-│   ├── CREATE_TEST_USER.md
-│   ├── WAITLIST_SETUP.md
-│   └── WAITLIST_IMPROVEMENTS.md
-└── README.md                     # This file
+├── supabase/
+│   ├── config.toml              # Project config (project_id = lgfrnuzuyammbqxcqgyo)
+│   ├── migrations/              # CANONICAL migrations (23 files)
+│   └── functions/               # Edge Functions (Deno)
+├── tests/
+│   ├── stage3_real_postgres.test.mjs   # Local PostgreSQL 17 RLS/RPC/Express E2E
+│   └── inspect_stage3_schema.sql
+├── make-me-admin.sql            # Manual one-off admin bootstrap helper
+├── analytics_queries.sql        # Manual analytics query snippets
+└── migrations/                  # LEGACY - do not use
 ```
 
-## Database Tables
+### Canonical Migrations
 
-### Core Tables
+Use only `supabase-organized/supabase/migrations/`. The chain starts at `001_initial_schema.sql`, `002_storage_setup.sql` and ends with the cross-platform set:
 
-**profiles** - User profiles with role-based priority
-```sql
-id: uuid (references auth.users)
-username: text
-email: text
-role: enum ('tester', 'user', 'admin') -- Default: 'user'
-created_at: timestamp
-```
+- `20261211000001_consolidate_feedback_and_worker_leases.sql`
+- `20261211000002_add_unique_feedback_recording_id.sql`
+- `20261211000003_add_play_scores_display_name.sql`
+- `20261211000004_tighten_transcripts_insert_rls.sql`
+- `20261211000005_grant_table_privileges.sql`
+- `20261218000001_add_learn_play_progress.sql`
+- `20261218000002_harden_play_scores_integrity.sql`
+- `20261218000003_atomic_play_score_rpc.sql`
+- `20261218000004_tighten_grants_and_cross_level_rpc.sql`
 
-**recordings** - Video recordings with processing status
-```sql
-id: uuid
-user_id: uuid (references profiles)
-title: text
-description: text
-video_url: text
-status: enum ('pending', 'processing', 'completed', 'failed')
-priority: enum ('high', 'low') -- Auto-set based on role
-result_url: text (feedback record ID)
-notified: boolean
-created_at: timestamp
-```
+The legacy `supabase-organized/migrations/` folder contains obsolete files referencing removed tables (`videos`, `insights`); never execute them. Migration CI requires `>= 23` non-empty, uniquely prefixed SQL files in the canonical directory.
 
-**feedback** - AI analysis results
-```sql
-id: uuid
-recording_id: uuid (references recordings)
-overall_score: integer
-strengths: text[]
-areas_for_improvement: text[]
-specific_feedback: jsonb
-transcript: text
-created_at: timestamp
-```
+Key server-owned tables: `learn_progress`, `play_level_progress`, `play_user_state` (owner read/write under RLS) and `play_scores`, `play_score_sessions`, `server_reward_ledger` (owner `SELECT` only; writes only through the `service_role`-only `public.submit_play_score` RPC). See the data contract for full schema, grants, and RPC behavior.
 
-### Waitlist Tables
+### Edge Functions
 
-**waitlist_entries** - Waitlist signups
-```sql
-id: uuid
-email: text (unique)
-status: enum ('pending', 'confirmed', 'promoted')
-confirmation_token: text
-confirmed_at: timestamp
-created_at: timestamp
-```
+| Function | Role |
+|---|---|
+| `onboard` | Create/update onboarding profile data |
+| `generate-prompt`, `prompt-generator` | Companion prompt generation (`prompt-generator` uses `GEMINI_API_KEY`) |
+| `record-prepare`, `record-complete` | Prepare upload and mark recording uploaded; optionally trigger `WORKER_URL` with `WORKER_SECRET` |
+| `track-event` | Analytics event ingestion |
+| `send-email` | Transactional email via Resend (`RESEND_API_KEY`, `FROM_EMAIL`, `FROM_NAME`, `APP_BASE_URL`) |
+| `send-notifications` | Scheduled completion notifications (`CRON_SECRET` protected) |
+| `waitlist`, `waitlist-confirm`, `waitlist-promote` | Waitlist signup, confirmation, and promotion flow |
+| `promote-user`, `list-users` | Admin-only role management and user listing |
+| `process-recordings` | Deprecated; returns HTTP 410. Recording processing runs through `record-complete` + `backend/local-processor` |
 
-**promotions** - User promotion history
-```sql
-id: uuid
-email: text
-user_id: uuid
-promoted_from_waitlist: boolean
-promoted_at: timestamp
-```
-
-## Edge Functions
-
-### process-recordings
-Background worker that processes pending video recordings.
-
-**Trigger**: Cron job (every 5 minutes)  
-**Calls**: Local jugaad processor at http://localhost:3001/analyze
-
-**Flow**:
-1. Fetch pending recordings (high priority first)
-2. Download video from Supabase Storage
-3. Send to local processor for AI analysis
-4. Save results to feedback table
-5. Update recording status
-
-**Environment Variables**:
-- `LOCAL_PROCESSING_ENDPOINT` - Local processor URL
-- `CRON_SECRET` - Secret for cron authentication
-
-### waitlist, waitlist-confirm, waitlist-promote
-Waitlist management system.
-
-See `docs/WAITLIST_SETUP.md` for details.
-
-### send-email
-Email notification sender using Resend API.
-
-## Migrations
-
-### How to Apply
-
-**Local Development**:
-```bash
-supabase db push
-```
-
-**Production**:
-```bash
-supabase link --project-ref your-project-ref
-supabase db push
-```
-
-### Migration Order
-
-1. `001_initial_schema.sql` - Core tables (profiles, recordings, feedback)
-2. `002_storage_setup.sql` - Storage buckets and RLS policies
-3. `20241116000001_create_waitlist_tables.sql` - Waitlist system
-4. `20241116000002_add_user_roles_and_uploads.sql` - Role-based priority
-5. `20241116000003_setup_cron_job.sql` - Background worker cron
-
-## Setup Instructions
-
-### 1. Install Supabase CLI
+Deploy functions from `supabase-organized/`:
 
 ```bash
-npm install -g supabase
+# from supabase-organized/
+supabase functions deploy record-prepare record-complete track-event send-notifications
+supabase functions deploy send-email waitlist waitlist-confirm waitlist-promote promote-user list-users generate-prompt prompt-generator onboard
 ```
 
-### 2. Login to Supabase
-
-```bash
-supabase login
-```
-
-### 3. Link to Project
-
-```bash
-supabase link --project-ref your-project-ref
-```
-
-### 4. Apply Migrations
-
-```bash
-supabase db push
-```
-
-### 5. Deploy Edge Functions
-
-```bash
-supabase functions deploy process-recordings
-supabase functions deploy waitlist
-supabase functions deploy waitlist-confirm
-supabase functions deploy waitlist-promote
-supabase functions deploy send-email
-```
-
-### 6. Set Secrets
-
-```bash
-# Cron authentication
-supabase secrets set CRON_SECRET=$(openssl rand -base64 32)
-
-# Local processor endpoint
-supabase secrets set LOCAL_PROCESSING_ENDPOINT=http://localhost:3001/analyze
-
-# Email service (optional)
-supabase secrets set RESEND_API_KEY=your_resend_api_key
-```
+Function secrets (`supabase secrets set KEY=value`): `CRON_SECRET`, `RESEND_API_KEY`, `FROM_EMAIL`, `FROM_NAME`, `APP_BASE_URL`, `WORKER_URL`, `WORKER_SECRET`, `GEMINI_API_KEY`. `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are injected by Supabase at runtime.
 
 ## Local Development
 
-### Start Supabase Locally
+Requires the Supabase CLI and Docker.
 
 ```bash
-supabase start
-```
-
-This starts:
-- PostgreSQL database
-- Supabase Studio (dashboard)
-- Edge Functions runtime
-- Storage service
-- Auth service
-
-Access Studio at: http://localhost:54323
-
-### Stop Supabase
-
-```bash
+cd supabase-organized
+supabase start              # PostgreSQL, Auth, Storage, Studio (http://localhost:54323)
+supabase db reset           # apply all canonical migrations
 supabase stop
 ```
 
-### Reset Database
+Run the PostgreSQL/RPC/RLS integration test (same as CI `supabase-postgres`):
 
 ```bash
-supabase db reset
+node --test supabase-organized/tests/stage3_real_postgres.test.mjs
 ```
 
-## Environment Variables
+The test starts its own Supabase stack in CI; locally ensure Docker is running and any stack on the expected port is stopped or configured as the test expects.
 
-Update frontend `.env`:
-```env
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your_anon_key
-```
+## Admin Bootstrap
 
-For local development:
-```env
-VITE_SUPABASE_URL=http://localhost:54321
-VITE_SUPABASE_ANON_KEY=your_local_anon_key
-```
+1. Edit the email placeholder in `supabase-organized/make-me-admin.sql`.
+2. Run it in the Supabase SQL editor to set `profiles.role = 'admin'`.
+3. After bootstrap, admins manage roles through the admin UI / `promote-user` Edge Function.
 
-## Monitoring
+## Production Rules
 
-### Check Cron Job Status
-
-```sql
-SELECT * FROM cron_job_status;
-```
-
-### View Processing Queue
-
-```sql
-SELECT * FROM recordings_queue 
-WHERE status IN ('pending', 'processing')
-ORDER BY priority DESC, created_at ASC;
-```
-
-### Recent Completions
-
-```sql
-SELECT * FROM recordings 
-WHERE status = 'completed' 
-ORDER BY updated_at DESC 
-LIMIT 10;
-```
-
-### Worker Execution History
-
-```sql
-SELECT * FROM worker_runs 
-ORDER BY run_at DESC 
-LIMIT 20;
-```
-
-## RLS (Row Level Security)
-
-All tables have RLS enabled with policies:
-
-- **profiles**: Users can read/update their own profile
-- **recordings**: Users can CRUD their own recordings; admins can read all
-- **feedback**: Users can read feedback for their recordings
-- **waitlist_entries**: Public can insert; admins can read all
-
-## Storage Buckets
-
-**recordings** - Video storage
-- Max file size: 100MB
-- Allowed types: video/mp4, video/webm
-- RLS: Users can upload to their own folder
-
-## API Examples
-
-### Upload Video
-
-```javascript
-const { data, error } = await supabase.storage
-  .from('recordings')
-  .upload(`${userId}/${fileName}`, videoFile);
-```
-
-### Insert Recording
-
-```javascript
-const { data, error } = await supabase
-  .from('recordings')
-  .insert({
-    user_id: userId,
-    title: 'My Recording',
-    video_url: videoUrl,
-    status: 'pending'
-  });
-```
-
-### Get User Recordings
-
-```javascript
-const { data, error } = await supabase
-  .from('recordings')
-  .select('*, feedback(*)')
-  .eq('user_id', userId)
-  .order('created_at', { ascending: false });
-```
-
-## Documentation
-
-- **DATABASE_SETUP_GUIDE.md** - Detailed database setup
-- **PROCESSING_WORKER_SETUP.md** - Background worker architecture
-- **WORKER_QUICKSTART.md** - Quick deployment guide
-- **USER_MANAGEMENT_GUIDE.md** - Role system documentation
-- **WAITLIST_SETUP.md** - Waitlist system guide
-- **JUGAAD_SETUP.md** - Local AI processor setup
-
-## Troubleshooting
-
-See individual docs in `docs/` directory.
-
-**Common Issues**:
-1. Migrations not applying - Check migration order
-2. RLS blocking queries - Verify policies
-3. Edge Functions failing - Check environment secrets
-4. Cron not running - Verify pg_cron extension enabled
-
-## Related Links
-
-- Frontend: `../frontend/`
-- Backend: `../backend/`
-- Main README: `../README.md`
-- Supabase Dashboard: https://app.supabase.com/project/your-project-ref
+- Never run `supabase db push` or deploy functions against production without explicit owner approval.
+- Add new schema changes only as new timestamped migrations in `supabase-organized/supabase/migrations/`; never rewrite applied migrations.
+- Apply backward-compatible database changes before deploying backend/frontend releases that depend on them (see [docs/team/TEAM_WORKFLOW.md](../docs/team/TEAM_WORKFLOW.md)).
+- Never commit service-role keys, function secrets, or local `.temp` project artifacts.

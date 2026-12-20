@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
 const fs = require('fs');
@@ -8,6 +9,8 @@ const { spawn } = require('child_process');
 const cors = require('cors');
 const multer = require('multer');
 const { SCORE_WEIGHTS, computeScores } = require('./scoring');
+const { computeCanonicalLeaderboardXp, validatePlayScorePayload } = require('./playValidation');
+const playScoringConfig = require('../../shared-content/scoring/play-scoring.json');
 
 // Always read this service's own .env, regardless of the directory it is started from.
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -53,23 +56,6 @@ async function getEmotionModel() {
   return emotionPipeline;
 }
 
-// Singleton for CoLA (Coherence) Model
-let coherencePipeline;
-async function getCoherenceModel() {
-  if (!coherencePipeline) {
-    console.log("Loading Coherence Model (Xenova/bert-base-uncased)...");
-    try {
-        const { pipeline } = await import('@xenova/transformers');
-        coherencePipeline = await pipeline('feature-extraction', 'Xenova/bert-base-uncased');
-        console.log("Coherence Model Loaded.");
-    } catch (e) {
-        console.error("Warning: Coherence model failed. Marking Phase 1 structure score unavailable:", e);
-        return null;
-    }
-  }
-  return coherencePipeline;
-}
-
 const app = express();
 const port = Number(process.env.PORT) || 3001;
 const host = process.env.HOST || '0.0.0.0';
@@ -97,8 +83,38 @@ let supabase = createClient(supabaseUrl, supabaseServiceKey);
 
 // Verifies the Supabase access token and attaches the verified user to req.user.
 // Service-role queries bypass RLS, so every route below must still filter by req.user.id.
-const authCache = new Map(); // token -> { user, expiresAt }
-const AUTH_CACHE_TTL_MS = 60 * 1000;
+// Cache stores SHA-256 digests (never raw JWTs), clamps expiry to JWT `exp`, defaults to 15s,
+// and is bypassed on sensitive score/reward/DELETE routes so revocation applies immediately.
+const authCache = new Map(); // sha256(token) -> { user, expiresAt }
+const MAX_AUTH_CACHE_TTL_MS = 60 * 1000;
+const parsedAuthTtl = Number(process.env.AUTH_CACHE_TTL_MS);
+let authCacheTtlMs = Number.isFinite(parsedAuthTtl)
+  ? Math.max(0, Math.min(MAX_AUTH_CACHE_TTL_MS, Math.trunc(parsedAuthTtl)))
+  : 15 * 1000;
+
+function hashAuthToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function decodeJwtExpMs(token) {
+  const parts = String(token).split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return typeof payload?.exp === 'number' && Number.isFinite(payload.exp)
+      ? payload.exp * 1000
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function shouldBypassAuthCache(req) {
+  const p = String(req.path || req.originalUrl || '');
+  if (req.method === 'DELETE') return true;
+  return p === '/play/score' || p === '/play/rewards/summary'
+    || p === '/api/play/score' || p === '/api/play/rewards/summary';
+}
 
 async function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
@@ -108,28 +124,50 @@ async function requireAuth(req, res, next) {
     return res.status(401).json({ error: 'Authentication required' });
   }
 
-  const cached = authCache.get(token);
-  if (cached && cached.expiresAt > Date.now()) {
-    req.user = cached.user;
-    return next();
+  const now = Date.now();
+  const jwtExpMs = decodeJwtExpMs(token);
+  const cacheKey = hashAuthToken(token);
+
+  if (jwtExpMs !== null && jwtExpMs <= now) {
+    authCache.delete(cacheKey);
+    return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+
+  const bypassCache = authCacheTtlMs <= 0 || shouldBypassAuthCache(req);
+  if (!bypassCache) {
+    const cached = authCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      req.user = cached.user;
+      return next();
+    }
+    if (cached) authCache.delete(cacheKey);
   }
 
   try {
     const { data, error } = await supabase.auth.getUser(token);
     if (error || !data || !data.user) {
-      authCache.delete(token);
+      authCache.delete(cacheKey);
       return res.status(401).json({ error: 'Invalid or expired token' });
     }
-    authCache.set(token, { user: data.user, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
-    if (authCache.size > 500) {
-      for (const [key, value] of authCache) {
-        if (value.expiresAt <= Date.now()) authCache.delete(key);
+    if (authCacheTtlMs > 0) {
+      const expiresAt = jwtExpMs !== null
+        ? Math.min(Date.now() + authCacheTtlMs, jwtExpMs)
+        : Date.now() + authCacheTtlMs;
+      if (expiresAt > Date.now()) {
+        authCache.set(cacheKey, { user: data.user, expiresAt });
+      }
+      if (authCache.size > 500) {
+        const pruneNow = Date.now();
+        for (const [key, value] of authCache) {
+          if (value.expiresAt <= pruneNow) authCache.delete(key);
+        }
       }
     }
     req.user = data.user;
     next();
   } catch (err) {
     console.error('[AUTH ERROR]:', err);
+    authCache.delete(cacheKey);
     res.status(401).json({ error: 'Invalid or expired token' });
   }
 }
@@ -273,15 +311,43 @@ async function completeRecordingWithOwnership(recordingId, feedbackData) {
   return { completed: true, stale: false };
 }
 
-async function finalizeRecordingFailure(recordingId) {
+async function finalizeRecordingFailure(recordingId, failureReason = null) {
+  const cleanReason =
+    typeof failureReason === 'string' && failureReason.trim()
+      ? failureReason.trim().slice(0, 300)
+      : null;
+  const updatePayload = {
+    status: 'failed',
+    processing_worker_id: null,
+    processing_lease_until: null,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (cleanReason) {
+    const { data: current, error: readError } = await supabase
+      .from('recordings')
+      .select('metadata')
+      .eq('id', recordingId)
+      .eq('processing_worker_id', workerId)
+      .eq('status', 'processing')
+      .maybeSingle();
+
+    if (!readError) {
+      if (!current) {
+        return;
+      }
+      const existingMeta =
+        current.metadata && typeof current.metadata === 'object' ? current.metadata : {};
+      updatePayload.metadata = {
+        ...existingMeta,
+        failure_reason: cleanReason,
+      };
+    }
+  }
+
   const { error } = await supabase
     .from('recordings')
-    .update({
-      status: 'failed',
-      processing_worker_id: null,
-      processing_lease_until: null,
-      updated_at: new Date().toISOString(),
-    })
+    .update(updatePayload)
     .eq('id', recordingId)
     .eq('processing_worker_id', workerId)
     .eq('status', 'processing');
@@ -382,45 +448,14 @@ async function processRecording(recording_id, video_path) {
               const results = JSON.parse(pythonData);
               console.log('Analysis results parsed successfully.');
 
-              // Tone & Phase 1 fallback structure Analysis (null when unmeasured)
+              // Tone Analysis (null when unmeasured; structure stays gated in scoring.js)
               let toneScore = null;
               let sentimentLabel = "Unavailable";
-              let phase1StructureScore = null;
               let detectedEmotions = []; // Store all detected emotions for frontend
 
               try {
                 if (results.transcript && results.transcript.trim().length > 0) {
                     const emotionClassifier = await getEmotionModel();
-                    const coherenceClassifier = await getCoherenceModel();
-
-                    if (coherenceClassifier) {
-                      const sentences = results.transcript.match(/[^.!?]+[.!?]+/g) || [results.transcript];
-                      let coherentSentences = 0;
-                      let totalSentences = 0;
-
-                      for (const sentence of sentences) {
-                          if (sentence.trim().length < 10) continue;
-                          try {
-                              const output = await coherenceClassifier(sentence.trim());
-                              if (output && output.data) {
-                                  totalSentences++;
-                                  const data = output.data;
-                                  let sum = 0;
-                                  for (let i = 0; i < data.length; i++) sum += data[i];
-                                  const mean = sum / data.length;
-                                  let squaredDiffSum = 0;
-                                  for (let i = 0; i < data.length; i++) squaredDiffSum += Math.pow(data[i] - mean, 2);
-                                  const variance = squaredDiffSum / data.length;
-                                  if (variance > 0.01) coherentSentences++;
-                              }
-                          } catch (e) {}
-                      }
-
-                      if (totalSentences > 0) {
-                          const ratio = coherentSentences / totalSentences;
-                          phase1StructureScore = Math.round(60 + (ratio * 35));
-                      }
-                    }
 
                     // Multi-Emotion Analysis (replaced binary sentiment)
                     const textToAnalyze = results.transcript.substring(0, 1500);
@@ -535,7 +570,6 @@ async function processRecording(recording_id, video_path) {
               // Compute canonical 4-metric overall & sub-scores AFTER Phase 2 completes
               const scored = computeScores(results, {
                 toneScore,
-                phase1StructureScore,
                 advancedMetrics,
               });
 
@@ -626,14 +660,14 @@ async function processRecording(recording_id, video_path) {
 
             } catch (parseError) {
               console.error('Error parsing/persisting results:', parseError);
-              await finalizeRecordingFailure(recording_id);
+              await finalizeRecordingFailure(recording_id, 'Failed to parse or store analysis results.');
               // ERROR CLEANUP 1
               try { if (fs.existsSync(localVideoPath)) fs.unlinkSync(localVideoPath); } catch (e) {}
               reject(parseError);
             }
           } else {
             console.error('Worker failed with code:', code);
-            await finalizeRecordingFailure(recording_id);
+            await finalizeRecordingFailure(recording_id, `Analysis worker exited with code ${code}.`);
             // ERROR CLEANUP 2
             try { if (fs.existsSync(localVideoPath)) fs.unlinkSync(localVideoPath); } catch (e) {}
             reject(new Error(`Worker failed with code ${code}: ${pythonError}`));
@@ -643,7 +677,7 @@ async function processRecording(recording_id, video_path) {
 
   } catch (error) {
     console.error('Processing error:', error);
-    await finalizeRecordingFailure(recording_id);
+    await finalizeRecordingFailure(recording_id, 'Processing failed before analysis completed.');
   } finally {
     clearInterval(heartbeatTimer);
   }
@@ -1144,8 +1178,44 @@ app.post('/api/chat', async (req, res) => {
 });
 
 // --- PLAY LEADERBOARD & SCORECARDS API (Supabase source of truth) ---
-const PLAY_SCORES_SELECT_FULL = 'id, user_id, level_id, level_number, score, stars, xp, display_name, created_at, updated_at';
+const PLAY_SCORES_SELECT_FULL = 'id, user_id, level_id, level_number, score, stars, xp, display_name, score_verified, xp_verified, last_session_id, created_at, updated_at';
+const PLAY_SCORES_SELECT_DISPLAY = 'id, user_id, level_id, level_number, score, stars, xp, display_name, created_at, updated_at';
 const PLAY_SCORES_SELECT_BASE = 'id, user_id, level_id, level_number, score, stars, xp, created_at, updated_at';
+
+// Per-(user, level) async mutex prevents concurrent submissions from double-inserting or racing XP.
+const playScoreLocks = new Map();
+// Process-local session deduplication fallback when public.play_score_sessions migration is not yet applied.
+const claimedPlaySessions = new Set();
+
+async function withPlayScoreLock(lockKey, task) {
+  const prev = playScoreLocks.get(lockKey) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  playScoreLocks.set(lockKey, prev.then(() => current));
+  await prev;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (playScoreLocks.get(lockKey) === current) {
+      playScoreLocks.delete(lockKey);
+    }
+  }
+}
+
+function isMissingRelationError(error, relationName) {
+  if (!error) return false;
+  const msg = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`;
+  return error.code === '42P01' || error.code === 'PGRST205' || msg.includes(relationName);
+}
+
+function isUniqueViolationError(error) {
+  if (!error) return false;
+  const msg = `${error.message || ''} ${error.details || ''}`;
+  return error.code === '23505' || msg.toLowerCase().includes('duplicate key');
+}
 
 function sanitizeLeaderboardDisplayName(rawName) {
   if (typeof rawName !== 'string') return '';
@@ -1161,6 +1231,18 @@ function isMissingColumnError(error, columnName) {
   return error.code === 'PGRST204' || error.code === '42703' || msg.includes(columnName);
 }
 
+function stripOptionalPlayScoreColumns(payload, error) {
+  const next = { ...payload };
+  let stripped = false;
+  for (const col of ['score_verified', 'xp_verified', 'last_session_id', 'display_name']) {
+    if (Object.prototype.hasOwnProperty.call(next, col) && isMissingColumnError(error, col)) {
+      delete next[col];
+      stripped = true;
+    }
+  }
+  return stripped ? next : null;
+}
+
 async function fetchPlayScoreRowsForLevel(levelId, userIdFilter = null) {
   const buildQuery = (columns) => {
     let q = supabase.from('play_scores').select(columns).eq('level_id', levelId);
@@ -1169,134 +1251,392 @@ async function fetchPlayScoreRowsForLevel(levelId, userIdFilter = null) {
   };
 
   let res = await buildQuery(PLAY_SCORES_SELECT_FULL);
+  if (
+    res.error &&
+    (isMissingColumnError(res.error, 'score_verified') ||
+      isMissingColumnError(res.error, 'xp_verified') ||
+      isMissingColumnError(res.error, 'last_session_id'))
+  ) {
+    res = await buildQuery(PLAY_SCORES_SELECT_DISPLAY);
+  }
   if (res.error && isMissingColumnError(res.error, 'display_name')) {
     res = await buildQuery(PLAY_SCORES_SELECT_BASE);
   }
   return res;
 }
 
+async function claimPlayScoreSession(userId, sessionId, levelId, score, rewardXp) {
+  if (!sessionId) return { duplicate: false };
+  const memoryKey = `${userId}:${sessionId}`;
+  if (claimedPlaySessions.has(memoryKey)) {
+    return { duplicate: true };
+  }
+
+  try {
+    const { error } = await supabase
+      .from('play_score_sessions')
+      .insert({
+        user_id: userId,
+        session_id: sessionId,
+        level_id: levelId,
+        score,
+        reward_xp: rewardXp,
+        score_verified: false,
+        xp_verified: false,
+      });
+    if (error) {
+      if (isUniqueViolationError(error)) {
+        claimedPlaySessions.add(memoryKey);
+        return { duplicate: true };
+      }
+      if (!isMissingRelationError(error, 'play_score_sessions')) {
+        console.warn('[PLAY SCORE SESSION LEDGER WARNING]:', error.message);
+      }
+    }
+  } catch (err) {
+    console.warn('[PLAY SCORE SESSION LEDGER ERROR]:', err.message);
+  }
+
+  claimedPlaySessions.add(memoryKey);
+  return { duplicate: false };
+}
+
+async function hasClaimedPlayScoreSession(userId, sessionId) {
+  if (!sessionId) return false;
+  const memoryKey = `${userId}:${sessionId}`;
+  if (claimedPlaySessions.has(memoryKey)) return true;
+
+  try {
+    const { data, error } = await supabase
+      .from('play_score_sessions')
+      .select('session_id')
+      .eq('user_id', userId)
+      .eq('session_id', sessionId)
+      .maybeSingle();
+    if (!error && data) {
+      claimedPlaySessions.add(memoryKey);
+      return true;
+    }
+  } catch {
+    // Graceful fallback to memory cache if table is not yet migrated.
+  }
+  return false;
+}
+
+function isMissingRpcError(error, fnName) {
+  if (!error) return false;
+  const msg = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`;
+  return (
+    error.code === 'PGRST202' ||
+    error.code === '42883' ||
+    msg.includes(`function ${fnName}`) ||
+    msg.includes(`Could not find the function`)
+  );
+}
+
 app.post('/api/play/score', async (req, res) => {
   try {
-    const { userId, levelId, levelNumber, score, stars = 0, xp = 0, displayName } = req.body || {};
-
-    if (!levelId || typeof levelId !== 'string' || !levelId.trim()) {
-      return res.status(400).json({ error: 'levelId is required' });
-    }
-    const cleanLevelId = levelId.trim();
+    const { userId, displayName } = req.body || {};
 
     const authedUserId = resolveUserId(req, res, userId);
     if (!authedUserId) return;
 
-    const safeScore = Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
-    const safeStars = Math.max(0, Math.min(3, Math.round(Number(stars) || 0)));
-    const safeXp = Math.max(0, Math.round(Number(xp) || 0));
-    const safeLevelNum = Number.isFinite(Number(levelNumber))
-      ? Number(levelNumber)
-      : Number(cleanLevelId.match(/\d+/)?.[0] || 0);
+    const validated = validatePlayScorePayload(req.body);
+    if (!validated.ok) {
+      return res.status(validated.status).json({ error: validated.error });
+    }
+
+    const cleanLevelId = validated.levelId;
+    const safeScore = validated.score;
+    const safeStars = validated.stars;
+    const safeLevelNum = validated.levelNumber;
+    const cleanSessionId = validated.sessionId;
     const cleanName = sanitizeLeaderboardDisplayName(displayName);
     const nowIso = new Date().toISOString();
+    const xpCfg = playScoringConfig.xp || {};
 
-    const { data: existingRows, error: lookupError } = await fetchPlayScoreRowsForLevel(cleanLevelId, authedUserId);
-    if (lookupError) {
-      console.error('[PLAY SCORE LOOKUP ERROR]:', lookupError.message);
-      return res.status(500).json({ error: 'Failed to load existing play score' });
-    }
+    // Primary path: database-level atomic RPC (safe across multiple backend instances + rolls back on error).
+    if (typeof supabase.rpc === 'function') {
+      const rpcRes = await supabase.rpc('submit_play_score', {
+        p_user_id: authedUserId,
+        p_level_id: cleanLevelId,
+        p_level_number: safeLevelNum,
+        p_score: safeScore,
+        p_stars: safeStars,
+        p_unlock_threshold: Number(validated.level.unlockAfterScore),
+        p_base_reward: Math.max(0, Math.round(Number(validated.level.xpReward) || 0)),
+        p_star_mult: Number(xpCfg.replayStarImprovementMultiplier ?? 0.2),
+        p_score_mult: Number(xpCfg.replayScoreImprovementMultiplier ?? 0.1),
+        p_session_id: cleanSessionId,
+        p_display_name: cleanName || null,
+      });
 
-    const bestExisting = Array.isArray(existingRows) && existingRows.length > 0
-      ? [...existingRows].sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0))[0]
-      : null;
-
-    let persistedRow = bestExisting;
-
-    if (!bestExisting) {
-      const insertPayload = {
-        user_id: authedUserId,
-        level_id: cleanLevelId,
-        level_number: safeLevelNum,
-        score: safeScore,
-        stars: safeStars,
-        xp: safeXp,
-        updated_at: nowIso,
-        ...(cleanName ? { display_name: cleanName } : {}),
-      };
-      let { data: inserted, error: insertError } = await supabase
-        .from('play_scores')
-        .insert(insertPayload)
-        .select()
-        .single();
-
-      if (insertError && isMissingColumnError(insertError, 'display_name')) {
-        const { display_name: _ignored, ...basePayload } = insertPayload;
-        ({ data: inserted, error: insertError } = await supabase
-          .from('play_scores')
-          .insert(basePayload)
-          .select()
-          .single());
+      if (!rpcRes.error) {
+        const row = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
+        if (!row) {
+          return res.status(500).json({ error: 'Atomic play score transaction returned no result' });
+        }
+        const responseName =
+          sanitizeLeaderboardDisplayName(row.display_name) ||
+          cleanName ||
+          'You';
+        return res.status(200).json({
+          ok: true,
+          atomicMode: 'rpc',
+          alreadyClaimed: Boolean(row.already_claimed),
+          scoreVerified: Boolean(row.score_verified),
+          xpVerified: Boolean(row.xp_verified),
+          xpSource: 'canonical_level_rules',
+          rewardXp: Math.max(0, Number(row.reward_xp ?? 0)),
+          entry: {
+            userId: authedUserId,
+            name: responseName,
+            score: Number(row.score ?? safeScore),
+            stars: Number(row.stars ?? safeStars),
+            xp: Number(row.xp ?? 0),
+            scoreVerified: Boolean(row.score_verified),
+            xpVerified: Boolean(row.xp_verified),
+            recordedAt: row.recorded_at || nowIso,
+          },
+        });
       }
-      if (insertError) {
-        console.error('[PLAY SCORE INSERT ERROR]:', insertError.message);
+
+      if (isUniqueViolationError(rpcRes.error) || String(rpcRes.error.message || '').includes('already belongs to level')) {
+        return res.status(409).json({ error: 'Session ID already belongs to a different level' });
+      }
+      if (!isMissingRpcError(rpcRes.error, 'submit_play_score')) {
+        console.error('[PLAY SCORE RPC ERROR]:', rpcRes.error.message);
         return res.status(500).json({ error: 'Failed to persist play score' });
       }
-      persistedRow = inserted || insertPayload;
-    } else if (safeScore >= Number(bestExisting.score ?? 0)) {
-      const updatePayload = {
-        level_number: safeLevelNum,
-        score: safeScore,
-        stars: safeStars,
-        xp: safeXp,
-        updated_at: nowIso,
-        ...(cleanName ? { display_name: cleanName } : {}),
-      };
-      const applyUpdate = async (payload) => {
-        let q = supabase.from('play_scores').update(payload);
-        if (bestExisting.id) {
-          q = q.eq('id', bestExisting.id);
-        } else {
-          q = q.eq('user_id', authedUserId).eq('level_id', cleanLevelId);
-        }
-        return q.select().single();
-      };
-
-      let { data: updated, error: updateError } = await applyUpdate(updatePayload);
-      if (updateError && isMissingColumnError(updateError, 'display_name')) {
-        const { display_name: _ignored, ...basePayload } = updatePayload;
-        ({ data: updated, error: updateError } = await applyUpdate(basePayload));
-      }
-      if (updateError) {
-        console.error('[PLAY SCORE UPDATE ERROR]:', updateError.message);
-        return res.status(500).json({ error: 'Failed to update play score' });
-      }
-      persistedRow = updated || { ...bestExisting, ...updatePayload };
-    } else if (cleanName && cleanName !== sanitizeLeaderboardDisplayName(bestExisting.display_name)) {
-      const nameUpdate = { display_name: cleanName, updated_at: nowIso };
-      let q = supabase.from('play_scores').update(nameUpdate);
-      q = bestExisting.id
-        ? q.eq('id', bestExisting.id)
-        : q.eq('user_id', authedUserId).eq('level_id', cleanLevelId);
-      const { data: renamed, error: renameError } = await q.select().single();
-      if (!renameError && renamed) {
-        persistedRow = renamed;
-      }
     }
 
-    const responseName =
-      sanitizeLeaderboardDisplayName(persistedRow?.display_name) ||
-      cleanName ||
-      'You';
+    // Fail closed in production when the atomic RPC migration is not deployed.
+    if (process.env.NODE_ENV === 'production') {
+      console.error('[PLAY SCORE RPC MISSING]: refusing non-transactional reward write in production');
+      return res.status(503).json({
+        error: 'Atomic play score RPC is unavailable',
+        atomicMode: 'unavailable',
+      });
+    }
 
-    return res.json({
-      ok: true,
-      entry: {
-        userId: authedUserId,
-        name: responseName,
-        score: Number(persistedRow?.score ?? safeScore),
-        stars: Number(persistedRow?.stars ?? safeStars),
-        xp: Number(persistedRow?.xp ?? safeXp),
-        recordedAt: persistedRow?.updated_at || persistedRow?.created_at || nowIso,
-      },
+    // Development/test-only fallback when migration 20261218000003 is not yet applied:
+    // persist play_scores BEFORE claiming sessionId so a DB failure never poisons retries.
+    const outcome = await withPlayScoreLock(`${authedUserId}:${cleanLevelId}`, async () => {
+      const { data: existingRows, error: lookupError } = await fetchPlayScoreRowsForLevel(cleanLevelId, authedUserId);
+      if (lookupError) {
+        console.error('[PLAY SCORE LOOKUP ERROR]:', lookupError.message);
+        return { status: 500, body: { error: 'Failed to load existing play score' } };
+      }
+
+      const bestExisting = Array.isArray(existingRows) && existingRows.length > 0
+        ? [...existingRows].sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0))[0]
+        : null;
+
+      if (cleanSessionId && (await hasClaimedPlayScoreSession(authedUserId, cleanSessionId))) {
+        const responseName =
+          sanitizeLeaderboardDisplayName(bestExisting?.display_name) ||
+          cleanName ||
+          'You';
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            atomicMode: 'fallback_non_transactional',
+            alreadyClaimed: true,
+            scoreVerified: false,
+            xpVerified: false,
+            xpSource: 'canonical_level_rules',
+            rewardXp: 0,
+            entry: {
+              userId: authedUserId,
+              name: responseName,
+              score: Number(bestExisting?.score ?? 0),
+              stars: Number(bestExisting?.stars ?? 0),
+              xp: Number(bestExisting?.xp ?? 0),
+              scoreVerified: false,
+              xpVerified: false,
+              recordedAt: bestExisting?.updated_at || bestExisting?.created_at || nowIso,
+            },
+          },
+        };
+      }
+
+      const rewardCalc = computeCanonicalLeaderboardXp({
+        level: validated.level,
+        score: safeScore,
+        stars: safeStars,
+        existingRow: bestExisting,
+      });
+
+      let persistedRow = bestExisting;
+      let rewardXpApplied = 0;
+
+      const writeWithFallback = async (initialPayload, op) => {
+        let payload = initialPayload;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const resWrite = await op(payload);
+          if (!resWrite.error) return resWrite;
+          const stripped = stripOptionalPlayScoreColumns(payload, resWrite.error);
+          if (!stripped) return resWrite;
+          payload = stripped;
+        }
+        return op(payload);
+      };
+
+      if (!bestExisting) {
+        const insertPayload = {
+          user_id: authedUserId,
+          level_id: cleanLevelId,
+          level_number: safeLevelNum,
+          score: safeScore,
+          stars: safeStars,
+          xp: rewardCalc.totalXp,
+          score_verified: false,
+          xp_verified: false,
+          updated_at: nowIso,
+          ...(cleanSessionId ? { last_session_id: cleanSessionId } : {}),
+          ...(cleanName ? { display_name: cleanName } : {}),
+        };
+        const { data: inserted, error: insertError } = await writeWithFallback(
+          insertPayload,
+          (payload) => supabase.from('play_scores').insert(payload).select().single()
+        );
+        if (insertError) {
+          console.error('[PLAY SCORE INSERT ERROR]:', insertError.message);
+          return { status: 500, body: { error: 'Failed to persist play score' } };
+        }
+        persistedRow = inserted || insertPayload;
+        rewardXpApplied = rewardCalc.rewardXp;
+      } else if (safeScore > Number(bestExisting.score ?? 0)) {
+        const nextStars = Math.max(Number(bestExisting.stars ?? 0), safeStars);
+        const updatePayload = {
+          level_number: safeLevelNum,
+          score: safeScore,
+          stars: nextStars,
+          xp: rewardCalc.totalXp,
+          score_verified: false,
+          xp_verified: false,
+          updated_at: nowIso,
+          ...(cleanSessionId ? { last_session_id: cleanSessionId } : {}),
+          ...(cleanName ? { display_name: cleanName } : {}),
+        };
+        const { data: updated, error: updateError } = await writeWithFallback(
+          updatePayload,
+          (payload) => {
+            let q = supabase.from('play_scores').update(payload);
+            q = bestExisting.id
+              ? q.eq('id', bestExisting.id)
+              : q.eq('user_id', authedUserId).eq('level_id', cleanLevelId);
+            return q.select().single();
+          }
+        );
+        if (updateError) {
+          console.error('[PLAY SCORE UPDATE ERROR]:', updateError.message);
+          return { status: 500, body: { error: 'Failed to update play score' } };
+        }
+        persistedRow = updated || { ...bestExisting, ...updatePayload };
+        rewardXpApplied = rewardCalc.rewardXp;
+      } else if (cleanName && cleanName !== sanitizeLeaderboardDisplayName(bestExisting.display_name)) {
+        const nameUpdate = { display_name: cleanName, updated_at: nowIso };
+        let q = supabase.from('play_scores').update(nameUpdate);
+        q = bestExisting.id
+          ? q.eq('id', bestExisting.id)
+          : q.eq('user_id', authedUserId).eq('level_id', cleanLevelId);
+        const { data: renamed, error: renameError } = await q.select().single();
+        if (!renameError && renamed) {
+          persistedRow = renamed;
+        }
+      }
+
+      // Record session claim only after play_scores persistence succeeds.
+      if (cleanSessionId) {
+        const claim = await claimPlayScoreSession(
+          authedUserId,
+          cleanSessionId,
+          cleanLevelId,
+          safeScore,
+          rewardXpApplied
+        );
+        if (claim.duplicate) {
+          rewardXpApplied = 0;
+        }
+      }
+
+      const responseName =
+        sanitizeLeaderboardDisplayName(persistedRow?.display_name) ||
+        cleanName ||
+        'You';
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          atomicMode: 'fallback_non_transactional',
+          alreadyClaimed: false,
+          scoreVerified: Boolean(persistedRow?.score_verified),
+          xpVerified: Boolean(persistedRow?.xp_verified),
+          xpSource: 'canonical_level_rules',
+          rewardXp: rewardXpApplied,
+          entry: {
+            userId: authedUserId,
+            name: responseName,
+            score: Number(persistedRow?.score ?? safeScore),
+            stars: Number(persistedRow?.stars ?? safeStars),
+            xp: Number(persistedRow?.xp ?? rewardCalc.totalXp),
+            scoreVerified: Boolean(persistedRow?.score_verified),
+            xpVerified: Boolean(persistedRow?.xp_verified),
+            recordedAt: persistedRow?.updated_at || persistedRow?.created_at || nowIso,
+          },
+        },
+      };
     });
+
+    return res.status(outcome.status).json(outcome.body);
   } catch (error) {
     console.error('[API/PLAY SCORE ERROR]:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+app.get('/api/play/rewards/summary', async (req, res) => {
+  try {
+    const authedUserId = resolveUserId(req, res, req.query?.userId);
+    if (!authedUserId) return;
+
+    const { data: rows, error } = await supabase
+      .from('server_reward_ledger')
+      .select('reward_xp, verified')
+      .eq('user_id', authedUserId);
+
+    if (error) {
+      if (isMissingRelationError(error, 'server_reward_ledger')) {
+        return res.status(503).json({
+          error: 'Server reward ledger migration is not applied',
+          trustModel: 'unavailable',
+        });
+      }
+      console.error('[PLAY REWARDS SUMMARY ERROR]:', error.message);
+      return res.status(500).json({ error: 'Failed to load server reward summary' });
+    }
+
+    let serverDerivedXp = 0;
+    let verifiedXp = 0;
+    for (const row of rows || []) {
+      const amount = Math.max(0, Math.round(Number(row?.reward_xp) || 0));
+      serverDerivedXp += amount;
+      if (row?.verified) verifiedXp += amount;
+    }
+
+    return res.json({
+      userId: authedUserId,
+      serverDerivedXp,
+      verifiedXp,
+      entriesCount: (rows || []).length,
+      clientStateAuthoritative: false,
+      trustModel: 'server_ledger_canonical_unverified_scores',
+    });
+  } catch (error) {
+    console.error('[API/PLAY REWARDS SUMMARY ERROR]:', error);
     return res.status(500).json({ error: 'Internal Server Error' });
   }
 });
@@ -1375,6 +1715,9 @@ app.get('/api/leaderboard/:levelId', async (req, res) => {
       score: Number(row.score ?? 0),
       stars: Number(row.stars ?? 0),
       xp: Number(row.xp ?? 0),
+      score_verified: Boolean(row.score_verified),
+      xp_verified: Boolean(row.xp_verified),
+      xp_source: 'canonical_level_rules',
       recorded_at: row.updated_at || row.created_at || null,
     }));
 
@@ -1391,6 +1734,17 @@ const uploadMiddleware = multer({
   dest: uploadsDir,
   limits: { fileSize: 100 * 1024 * 1024 },
 });
+
+function resolveRecordingError(recordingRow) {
+  if (!recordingRow || recordingRow.status !== 'failed') return null;
+  const meta = recordingRow.metadata && typeof recordingRow.metadata === 'object'
+    ? recordingRow.metadata
+    : {};
+  const raw = meta.error ?? meta.failure_reason ?? null;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed ? trimmed.slice(0, 500) : null;
+}
 
 function buildRecordingAnalysisPayload(recordingRow, feedbackRow) {
   if (!feedbackRow) return null;
@@ -1537,6 +1891,7 @@ app.get('/api/recordings', async (req, res) => {
         durationSeconds: row.duration_seconds ?? 0,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
+        error: resolveRecordingError(row),
         analysis: buildRecordingAnalysisPayload(row, fb),
       };
     });
@@ -1578,6 +1933,7 @@ app.get('/api/recordings/:id', async (req, res) => {
       durationSeconds: rec.duration_seconds ?? 0,
       createdAt: rec.created_at,
       updatedAt: rec.updated_at,
+      error: resolveRecordingError(rec),
       analysis: buildRecordingAnalysisPayload(rec, fb),
     });
   } catch (error) {
@@ -1979,6 +2335,7 @@ module.exports = {
   setSupabaseClient: (client) => {
     supabase = client;
     authCache.clear();
+    claimedPlaySessions.clear();
   },
   getWorkerId: () => workerId,
   claimNextJob,
@@ -1992,4 +2349,11 @@ module.exports = {
   processRecording,
   shutdown,
   setActiveJobIdForTest: (id) => { activeJobId = id; },
+  clearAuthCacheForTest: () => authCache.clear(),
+  getAuthCacheKeysForTest: () => Array.from(authCache.keys()),
+  setAuthCacheTtlMsForTest: (ms) => {
+    authCacheTtlMs = Math.max(0, Math.min(MAX_AUTH_CACHE_TTL_MS, Math.trunc(Number(ms) || 0)));
+    authCache.clear();
+  },
+  AUTH_CACHE_TTL_DEFAULT_MS: 15 * 1000,
 };

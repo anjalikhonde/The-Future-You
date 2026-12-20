@@ -1,10 +1,10 @@
 # ==============================================================
 # Dockerfile for The Future You - AI Processing Worker
-# Stack: Node.js 20 + Python 3.11 + ffmpeg (Render.com)
+# Stack: Node.js 22 + Python 3.11 + ffmpeg (Render.com)
 # Build context: repo ROOT (not local-processor/)
 # ==============================================================
 
-FROM node:20-slim
+FROM node:22-slim
 
 # Install system dependencies: Python, ffmpeg, build tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -44,6 +44,9 @@ COPY backend/local-processor/ ./
 # server.js calls: spawn(python, ['../ai_engine/main.py', ...], {cwd: __dirname})
 # __dirname = /app, so ../ai_engine = /ai_engine
 COPY backend/ai_engine/ /ai_engine/
+# Place canonical shared-content at ../../shared-content relative to /app (/shared-content)
+# Required by server.js and playValidation.js at startup
+COPY shared-content/ /shared-content/
 
 # Create required runtime directories
 RUN mkdir -p tmp uploads logs

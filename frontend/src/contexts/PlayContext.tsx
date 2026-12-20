@@ -1,4 +1,4 @@
-﻿import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   PLAY_LEVELS,
@@ -19,6 +19,35 @@ import {
   type ScoreBreakdown,
 } from '@/data/playLevels';
 import { PLAY_PROGRESS_STORAGE_KEY, migrateProgress } from '@/lib/playProgress';
+import {
+  clampScore,
+  computeDailyReflectionXp,
+  computeReplayXp,
+  computeXpTrustBreakdown,
+  isZeroFillerEligible,
+  type ServerSummaryStatus,
+  type XpTrustBreakdown,
+} from '@/lib/playScoring';
+import { sharedMilestoneBadges } from '@/lib/shared-content';
+import { syncPlayStateWithSupabase } from '@/lib/cloudProgress';
+import {
+  enqueuePendingScore,
+  getPendingScoresForUser,
+  markPendingScoreError,
+  removePendingScore,
+} from '@/lib/pendingPlayScores';
+import { api } from '@/lib/api';
+import { supabase } from '@/integrations/supabase/client';
+
+export type { ServerSummaryStatus, XpTrustBreakdown };
+
+export interface ScoreSubmissionOutcome {
+  synced: boolean;
+  pending: boolean;
+  sessionId: string;
+  durablePersistenceOk: boolean;
+  error?: string;
+}
 
 export interface LevelResult {
   levelId: string;
@@ -39,6 +68,7 @@ export interface LevelResult {
 interface PlayContextValue {
   progress: Record<string, LevelProgress>;
   xp: number;
+  xpBreakdown: XpTrustBreakdown;
   badges: string[];
   /** ISO unlock date keyed by badge id. */
   badgeDates: Record<string, string>;
@@ -57,6 +87,16 @@ interface PlayContextValue {
   ) => LevelResult;
   /** Award XP for completing a regular daily reflection session */
   awardReflectionXp: (score?: number, sessionId?: string) => { xpEarned: number; newBadge?: string };
+  /** Queue and submit a play score to the backend with durable retry on failure. */
+  submitPlayScoreWithRetry: (submission: {
+    userId: string;
+    sessionId: string;
+    levelId: string;
+    score: number;
+    stars: number;
+    xp: number;
+    displayName?: string;
+  }) => Promise<ScoreSubmissionOutcome>;
   /** Dismiss the last completion result (after celebration). */
   clearLastResult: () => void;
   /** Level numbers (1-based) that are currently unlocked. */
@@ -72,7 +112,10 @@ const PlayContext = createContext<PlayContextValue | undefined>(undefined);
 // v4: stable activity ids for all 18 levels. Older keys are migrated in
 // lib/playProgress.ts (v3 interim ladder by activity, v2 shipped ladder 1:1).
 const STORAGE_KEY = PLAY_PROGRESS_STORAGE_KEY;
+const OWNER_USER_ID_KEY = 'tfu_play_owner_user_id_v1';
 const XP_STORAGE_KEY = 'tfu_play_xp_v1';
+const LEGACY_BASE_XP_KEY = 'tfu_play_legacy_base_xp_v1';
+const XP_EVENTS_KEY = 'tfu_play_xp_events_v1';
 const BADGES_STORAGE_KEY = 'tfu_play_badges_v1';
 const BADGE_DATES_KEY = 'tfu_play_badge_dates_v1';
 const STREAK_STORAGE_KEY = 'tfu_play_streak_v1';
@@ -148,6 +191,32 @@ const loadClaimedSessions = (): Set<string> => {
   }
 };
 
+const loadXpEvents = (): Record<string, number> => {
+  try {
+    const raw = readStorage(XP_EVENTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) out[k] = Math.round(n);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+};
+
+const loadLegacyBaseXp = (): number => {
+  const storedBase = readStorage(LEGACY_BASE_XP_KEY);
+  if (storedBase !== null) {
+    const n = Number(storedBase);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+  }
+  // Seed legacy base XP once from existing local XP so event-ledger upgrades never drop prior progress.
+  return Math.max(0, Math.round(loadNumber(XP_STORAGE_KEY, 0)));
+};
+
 export const PlayProvider = ({ children }: { children: ReactNode }) => {
   const [progress, setProgress] = useState<Record<string, LevelProgress>>(loadProgress);
   const [xp, setXp] = useState<number>(() => loadNumber(XP_STORAGE_KEY, 0));
@@ -159,6 +228,13 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
   );
   const [lastActiveDate, setLastActiveDate] = useState<string | null>(() => readStorage(LAST_ACTIVE_KEY));
   const [lastResult, setLastResult] = useState<LevelResult | null>(null);
+  const [serverDerivedXp, setServerDerivedXp] = useState<number | null>(null);
+  const [verifiedXp, setVerifiedXp] = useState<number>(0);
+  const [serverSummaryStatus, setServerSummaryStatus] = useState<ServerSummaryStatus>('idle');
+  const [pendingSubmissionsCount, setPendingSubmissionsCount] = useState<number>(0);
+  const [durablePersistenceOk, setDurablePersistenceOk] = useState<boolean>(true);
+  const [queuePersistenceError, setQueuePersistenceError] = useState<string | null>(null);
+  const [xpStateVersion, setXpStateVersion] = useState<number>(0);
 
   // Refs keep sequential awards in one render accurate (state updates are async).
   const progressRef = useRef(progress);
@@ -167,10 +243,47 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
   const longestStreakRef = useRef(longestStreak);
   const lastActiveRef = useRef(lastActiveDate);
   const claimedSessionsRef = useRef(loadClaimedSessions());
+  const xpEventsRef = useRef<Record<string, number>>(loadXpEvents());
+  const legacyBaseXpRef = useRef<number>(loadLegacyBaseXp());
+  const xpRef = useRef(xp);
+  const badgeDatesRef = useRef(badgeDates);
+  const authedUserIdRef = useRef<string | null>(null);
+  const cloudSyncTimerRef = useRef<number | null>(null);
+  const pendingCloudSyncRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const syncQueuedRef = useRef(false);
+  const syncGenerationRef = useRef(0);
 
   // Derive 10-level Player Rank info
   const playerLevel = useMemo(() => calculatePlayerLevel(xp), [xp]);
   const streakMultiplier = getStreakMultiplier(streak);
+  const xpBreakdown = useMemo<XpTrustBreakdown>(() => {
+    void xpStateVersion;
+    const uid = authedUserIdRef.current ?? readStorage(OWNER_USER_ID_KEY) ?? '';
+    const pendingItems = uid
+      ? getPendingScoresForUser(uid).map((item) => ({ sessionId: item.sessionId, xp: item.xp }))
+      : [];
+    return computeXpTrustBreakdown({
+      totalLocalXp: xp,
+      legacyBaseXp: legacyBaseXpRef.current,
+      xpEvents: xpEventsRef.current,
+      pendingSubmissions: pendingItems,
+      serverDerivedXp,
+      verifiedXp,
+      serverSummaryStatus,
+      durablePersistenceOk,
+      queuePersistenceError,
+    });
+  }, [
+    xp,
+    xpStateVersion,
+    serverDerivedXp,
+    verifiedXp,
+    pendingSubmissionsCount,
+    serverSummaryStatus,
+    durablePersistenceOk,
+    queuePersistenceError,
+  ]);
 
   useEffect(() => {
     writeStorage(STORAGE_KEY, JSON.stringify(progress));
@@ -179,6 +292,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     writeStorage(XP_STORAGE_KEY, String(xp));
+    xpRef.current = xp;
   }, [xp]);
 
   useEffect(() => {
@@ -188,6 +302,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     writeStorage(BADGE_DATES_KEY, JSON.stringify(badgeDates));
+    badgeDatesRef.current = badgeDates;
   }, [badgeDates]);
 
   useEffect(() => {
@@ -205,8 +320,351 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
     lastActiveRef.current = lastActiveDate;
   }, [lastActiveDate]);
 
+  const resetLocalStateForAccountSwitch = useCallback((nextUserId: string) => {
+    progressRef.current = {};
+    setProgress({});
+    legacyBaseXpRef.current = 0;
+    writeStorage(LEGACY_BASE_XP_KEY, '0');
+    xpEventsRef.current = {};
+    writeStorage(XP_EVENTS_KEY, '{}');
+    xpRef.current = 0;
+    setXp(0);
+    badgesRef.current = [];
+    setBadges([]);
+    badgeDatesRef.current = {};
+    setBadgeDates({});
+    streakRef.current = 0;
+    setStreak(0);
+    longestStreakRef.current = 0;
+    setLongestStreak(0);
+    lastActiveRef.current = null;
+    setLastActiveDate(null);
+    claimedSessionsRef.current = new Set();
+    writeStorage(CLAIMED_SESSIONS_KEY, '[]');
+    setLastResult(null);
+    setServerDerivedXp(null);
+    setVerifiedXp(0);
+    setServerSummaryStatus('idle');
+    setDurablePersistenceOk(true);
+    setQueuePersistenceError(null);
+    setPendingSubmissionsCount(getPendingScoresForUser(nextUserId).length);
+    setXpStateVersion((v) => v + 1);
+    pendingCloudSyncRef.current = false;
+    writeStorage(OWNER_USER_ID_KEY, nextUserId);
+  }, []);
+
+  const refreshServerRewardSummary = useCallback(async (userId: string) => {
+    try {
+      const res = await api.fetchPlayRewardsSummary();
+      if (authedUserIdRef.current !== userId) return;
+      if (res.status === 'unavailable' || !res.summary) {
+        setServerDerivedXp(null);
+        setVerifiedXp(0);
+        setServerSummaryStatus('unavailable');
+        return;
+      }
+      if (res.summary.userId && res.summary.userId !== userId) {
+        setServerDerivedXp(null);
+        setVerifiedXp(0);
+        setServerSummaryStatus('error');
+        return;
+      }
+      const nextServerXp = Number(res.summary.serverDerivedXp);
+      const nextVerifiedXp = Number(res.summary.verifiedXp);
+      if (!Number.isFinite(nextServerXp) || nextServerXp < 0 || !Number.isFinite(nextVerifiedXp) || nextVerifiedXp < 0) {
+        setServerDerivedXp(null);
+        setVerifiedXp(0);
+        setServerSummaryStatus('error');
+        return;
+      }
+      setServerDerivedXp(Math.round(nextServerXp));
+      setVerifiedXp(Math.min(Math.round(nextServerXp), Math.round(nextVerifiedXp)));
+      setServerSummaryStatus('loaded');
+    } catch {
+      if (authedUserIdRef.current !== userId) return;
+      setServerDerivedXp(null);
+      setVerifiedXp(0);
+      setServerSummaryStatus('error');
+    }
+  }, []);
+
+  const flushPendingPlayScores = useCallback(
+    async (userId: string): Promise<{ flushed: number; remaining: number }> => {
+      const items = getPendingScoresForUser(userId);
+      setPendingSubmissionsCount(items.length);
+      if (items.length === 0) return { flushed: 0, remaining: 0 };
+
+      let flushed = 0;
+      for (const item of items) {
+        if (authedUserIdRef.current !== userId) {
+          break;
+        }
+        try {
+          await api.savePlayScore({
+            userId: item.userId,
+            levelId: item.levelId,
+            score: item.score,
+            stars: item.stars,
+            xp: item.xp,
+            sessionId: item.sessionId,
+            displayName: item.displayName,
+          });
+          const rmRes = removePendingScore(userId, item.sessionId);
+          if (rmRes.ok) {
+            setDurablePersistenceOk(true);
+            setQueuePersistenceError(null);
+          } else {
+            setDurablePersistenceOk(false);
+            setQueuePersistenceError(rmRes.error ?? 'Could not update offline score queue.');
+          }
+          flushed += 1;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Score sync failed';
+          const markRes = markPendingScoreError(userId, item.sessionId, message);
+          if (!markRes.ok) {
+            setDurablePersistenceOk(false);
+            setQueuePersistenceError(markRes.error ?? 'Could not save retry state.');
+          }
+        }
+      }
+      const remaining = getPendingScoresForUser(userId).length;
+      if (authedUserIdRef.current === userId) {
+        setPendingSubmissionsCount(remaining);
+        setXpStateVersion((v) => v + 1);
+        if (flushed > 0) {
+          void refreshServerRewardSummary(userId);
+        }
+      }
+      return { flushed, remaining };
+    },
+    [refreshServerRewardSummary]
+  );
+
+  const submitPlayScoreWithRetry = useCallback(
+    async (submission: {
+      userId: string;
+      sessionId: string;
+      levelId: string;
+      score: number;
+      stars: number;
+      xp: number;
+      displayName?: string;
+    }): Promise<ScoreSubmissionOutcome> => {
+      const enqueueRes = enqueuePendingScore(submission);
+      if (enqueueRes.ok) {
+        if (authedUserIdRef.current === submission.userId) {
+          setDurablePersistenceOk(true);
+          setQueuePersistenceError(null);
+        }
+      } else if (authedUserIdRef.current === submission.userId) {
+        setDurablePersistenceOk(false);
+        setQueuePersistenceError(
+          enqueueRes.error ?? 'Could not persist score to browser storage.'
+        );
+      }
+      if (authedUserIdRef.current === submission.userId) {
+        setPendingSubmissionsCount(getPendingScoresForUser(submission.userId).length);
+        setXpStateVersion((v) => v + 1);
+      }
+      try {
+        await api.savePlayScore(submission);
+        const rmRes = removePendingScore(submission.userId, submission.sessionId);
+        if (authedUserIdRef.current === submission.userId) {
+          if (rmRes.ok) {
+            setDurablePersistenceOk(true);
+            setQueuePersistenceError(null);
+          } else {
+            setDurablePersistenceOk(false);
+            setQueuePersistenceError(rmRes.error ?? 'Could not update offline score queue.');
+          }
+          setPendingSubmissionsCount(getPendingScoresForUser(submission.userId).length);
+          setXpStateVersion((v) => v + 1);
+          void refreshServerRewardSummary(submission.userId);
+        }
+        return {
+          synced: true,
+          pending: false,
+          sessionId: submission.sessionId,
+          durablePersistenceOk: enqueueRes.ok,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Score sync failed';
+        const markRes = markPendingScoreError(submission.userId, submission.sessionId, message);
+        const durableOk = enqueueRes.ok && markRes.ok;
+        if (authedUserIdRef.current === submission.userId) {
+          setPendingSubmissionsCount(getPendingScoresForUser(submission.userId).length);
+          setXpStateVersion((v) => v + 1);
+          if (!durableOk) {
+            setDurablePersistenceOk(false);
+            setQueuePersistenceError(
+              enqueueRes.error ?? markRes.error ?? 'Could not save failed submission offline.'
+            );
+          }
+        }
+        return {
+          synced: false,
+          pending: true,
+          sessionId: submission.sessionId,
+          durablePersistenceOk: durableOk,
+          error: durableOk
+            ? message
+            : `${message} (offline browser storage unavailable: keep this tab open to retry)`,
+        };
+      }
+    },
+    [refreshServerRewardSummary]
+  );
+
+  // Serialized, generation-guarded cloud sync prevents stale responses from clobbering newer state
+  // or uploading across account switches.
+  const runCloudSync = useCallback(async (userId: string) => {
+    if (syncInFlightRef.current) {
+      syncQueuedRef.current = true;
+      return;
+    }
+    syncInFlightRef.current = true;
+    const startGeneration = syncGenerationRef.current;
+    try {
+      const merged = await syncPlayStateWithSupabase({
+        userId,
+        progress: progressRef.current,
+        xp: xpRef.current,
+        legacyBaseXp: legacyBaseXpRef.current,
+        xpEvents: xpEventsRef.current,
+        badges: badgesRef.current,
+        badgeDates: badgeDatesRef.current,
+        streak: streakRef.current,
+        longestStreak: longestStreakRef.current,
+        lastActiveDate: lastActiveRef.current,
+        claimedSessions: [...claimedSessionsRef.current],
+      });
+      if (authedUserIdRef.current !== userId) {
+        return;
+      }
+      if (!merged) {
+        pendingCloudSyncRef.current = true;
+        return;
+      }
+      if (syncGenerationRef.current !== startGeneration) {
+        // Local state changed mid-sync: re-run to merge cleanly instead of overwriting newer state.
+        syncQueuedRef.current = true;
+        return;
+      }
+      pendingCloudSyncRef.current = false;
+      progressRef.current = merged.progress;
+      setProgress(merged.progress);
+      legacyBaseXpRef.current = merged.legacyBaseXp;
+      writeStorage(LEGACY_BASE_XP_KEY, String(merged.legacyBaseXp));
+      xpEventsRef.current = merged.xpEvents;
+      writeStorage(XP_EVENTS_KEY, JSON.stringify(merged.xpEvents));
+      xpRef.current = merged.xp;
+      setXp(merged.xp);
+      badgesRef.current = merged.badges;
+      setBadges(merged.badges);
+      badgeDatesRef.current = merged.badgeDates;
+      setBadgeDates(merged.badgeDates);
+      streakRef.current = merged.streak;
+      setStreak(merged.streak);
+      longestStreakRef.current = merged.longestStreak;
+      setLongestStreak(merged.longestStreak);
+      if (merged.lastActiveDate) {
+        lastActiveRef.current = merged.lastActiveDate;
+        setLastActiveDate(merged.lastActiveDate);
+      }
+      claimedSessionsRef.current = new Set(merged.claimedSessions);
+      writeStorage(CLAIMED_SESSIONS_KEY, JSON.stringify(merged.claimedSessions));
+    } finally {
+      syncInFlightRef.current = false;
+      if (syncQueuedRef.current && authedUserIdRef.current === userId) {
+        syncQueuedRef.current = false;
+        void runCloudSync(userId);
+      }
+    }
+  }, []);
+
+  const activateUserSession = useCallback(
+    (uid: string | null) => {
+      const changed = uid !== authedUserIdRef.current;
+      authedUserIdRef.current = uid;
+      if (!uid) {
+        pendingCloudSyncRef.current = false;
+        setServerDerivedXp(null);
+        setVerifiedXp(0);
+        setServerSummaryStatus('idle');
+        setPendingSubmissionsCount(0);
+        return;
+      }
+      const storedOwner = readStorage(OWNER_USER_ID_KEY);
+      if (storedOwner && storedOwner !== uid) {
+        // Prevent previous user's localStorage cache from leaking into the newly signed-in account.
+        syncGenerationRef.current += 1;
+        resetLocalStateForAccountSwitch(uid);
+      } else if (!storedOwner) {
+        writeStorage(OWNER_USER_ID_KEY, uid);
+      }
+      if (changed) {
+        setPendingSubmissionsCount(getPendingScoresForUser(uid).length);
+        void flushPendingPlayScores(uid);
+        void refreshServerRewardSummary(uid);
+        void runCloudSync(uid);
+      }
+    },
+    [flushPendingPlayScores, refreshServerRewardSummary, resetLocalStateForAccountSwitch, runCloudSync]
+  );
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      activateUserSession(session?.user?.id ?? null);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      activateUserSession(session?.user?.id ?? null);
+    });
+    const handleOnline = () => {
+      const uid = authedUserIdRef.current;
+      if (!uid) return;
+      void flushPendingPlayScores(uid);
+      if (pendingCloudSyncRef.current) {
+        void runCloudSync(uid);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      subscription.unsubscribe();
+      if (cloudSyncTimerRef.current !== null) window.clearTimeout(cloudSyncTimerRef.current);
+    };
+  }, [activateUserSession, flushPendingPlayScores, runCloudSync]);
+
+  // Debounced background push after local state mutations while signed in.
+  useEffect(() => {
+    syncGenerationRef.current += 1;
+    const uid = authedUserIdRef.current;
+    if (!uid) return;
+    if (cloudSyncTimerRef.current !== null) window.clearTimeout(cloudSyncTimerRef.current);
+    cloudSyncTimerRef.current = window.setTimeout(() => {
+      void runCloudSync(uid);
+    }, 1200);
+  }, [progress, xp, badges, badgeDates, streak, longestStreak, lastActiveDate, runCloudSync]);
+
   const persistClaimedSessions = useCallback(() => {
     writeStorage(CLAIMED_SESSIONS_KEY, JSON.stringify([...claimedSessionsRef.current]));
+  }, []);
+
+  const recordXpAward = useCallback((xpEarned: number, sessionId?: string) => {
+    if (xpEarned <= 0) return;
+    if (sessionId) {
+      const nextEvents = { ...xpEventsRef.current, [sessionId]: xpEarned };
+      xpEventsRef.current = nextEvents;
+      writeStorage(XP_EVENTS_KEY, JSON.stringify(nextEvents));
+      const eventsSum = Object.values(nextEvents).reduce((sum, val) => sum + val, 0);
+      const nextXp = Math.max(xpRef.current + xpEarned, legacyBaseXpRef.current + eventsSum);
+      xpRef.current = nextXp;
+      setXp(nextXp);
+      return;
+    }
+    const nextXp = xpRef.current + xpEarned;
+    xpRef.current = nextXp;
+    setXp(nextXp);
   }, []);
 
   const awardBadge = useCallback((badgeIdOrTitle: string): boolean => {
@@ -292,7 +750,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
       const level = getLevelById(levelId);
       if (!level) throw new Error(`Unknown play level: ${levelId}`);
 
-      const safeScore = Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : 0;
+      const safeScore = clampScore(score);
       const cleared = safeScore >= level.unlockAfterScore;
       const stars = computeStars(safeScore, level);
 
@@ -348,33 +806,30 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
 
       if (cleared) {
         // First clear = full reward. Replays only pay for genuine improvement.
-        if (firstClear) {
-          xpEarned = level.xpReward;
-        } else {
-          const starGain = Math.max(0, nextStars - prev.stars);
-          if (starGain > 0) {
-            xpEarned = Math.round(level.xpReward * 0.2 * starGain);
-          } else if (safeScore > prev.bestScore) {
-            xpEarned = Math.round(level.xpReward * 0.1);
-          }
-        }
-
-        const multiplier = getStreakMultiplier(streakDays);
-        xpEarned = Math.round(xpEarned * multiplier);
+        xpEarned = computeReplayXp({
+          xpReward: level.xpReward,
+          firstClear,
+          cleared,
+          previousStars: prev.stars,
+          nextStars,
+          previousBestScore: prev.bestScore,
+          safeScore,
+          streakDays,
+        });
 
         if (awardBadge(level.badge)) {
           const badge = findBadge(level.badge);
           if (badge) badgesEarned.push(badge.id);
         }
-        if (safeScore >= 95 && awardBadge('badge-zero-fillers')) {
-          badgesEarned.push('badge-zero-fillers');
+        if (isZeroFillerEligible(safeScore) && awardBadge(sharedMilestoneBadges.zeroFillersBadgeId)) {
+          badgesEarned.push(sharedMilestoneBadges.zeroFillersBadgeId);
         }
 
         const allCleared = PLAY_LEVELS.every(
           (l) => nextProgress[l.id]?.status === 'completed'
         );
-        if (allCleared && awardBadge('badge-quest-complete')) {
-          badgesEarned.push('badge-quest-complete');
+        if (allCleared && awardBadge(sharedMilestoneBadges.questCompleteBadgeId)) {
+          badgesEarned.push(sharedMilestoneBadges.questCompleteBadgeId);
         }
 
         // Task badge: the level's bot task was completed (eye contact, stability, posture, composure, breathing...).
@@ -387,7 +842,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
         }
       }
 
-      if (xpEarned > 0) setXp((value) => value + xpEarned);
+      recordXpAward(xpEarned, sessionId);
 
       const result: LevelResult = {
         levelId,
@@ -405,7 +860,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
       setLastResult(result);
       return result;
     },
-    [awardBadge, persistClaimedSessions, updateStreak, writeProgress]
+    [awardBadge, persistClaimedSessions, recordXpAward, updateStreak, writeProgress]
   );
 
   const awardReflectionXp = useCallback(
@@ -419,20 +874,18 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
       }
 
       const streakDays = updateStreak();
-      const baseEarned = 50;
-      const scoreBonus = score && score >= 80 ? Math.round((score - 80) * 1.5) : 0;
-      const xpEarned = Math.round((baseEarned + scoreBonus) * getStreakMultiplier(streakDays));
+      const { xpEarned, zeroFillersEligible } = computeDailyReflectionXp({ score, streakDays });
 
-      setXp((value) => value + xpEarned);
+      recordXpAward(xpEarned, sessionId);
 
       let newBadge: string | undefined;
-      if (score != null && score >= 95 && awardBadge('badge-zero-fillers')) {
-        newBadge = findBadge('badge-zero-fillers')?.title ?? 'Zero Filler Ninja';
+      if (zeroFillersEligible && awardBadge(sharedMilestoneBadges.zeroFillersBadgeId)) {
+        newBadge = findBadge(sharedMilestoneBadges.zeroFillersBadgeId)?.title ?? 'Zero Filler Ninja';
       }
 
       return { xpEarned, newBadge };
     },
-    [awardBadge, persistClaimedSessions, updateStreak]
+    [awardBadge, persistClaimedSessions, recordXpAward, updateStreak]
   );
 
   const clearLastResult = useCallback(() => setLastResult(null), []);
@@ -441,6 +894,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
     () => ({
       progress,
       xp,
+      xpBreakdown,
       badges,
       badgeDates,
       streak,
@@ -451,6 +905,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
       lastResult,
       recordLevelResult,
       awardReflectionXp,
+      submitPlayScoreWithRetry,
       clearLastResult,
       isUnlocked,
       getStatus,
@@ -459,6 +914,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
     [
       progress,
       xp,
+      xpBreakdown,
       badges,
       badgeDates,
       streak,
@@ -468,6 +924,7 @@ export const PlayProvider = ({ children }: { children: ReactNode }) => {
       lastResult,
       recordLevelResult,
       awardReflectionXp,
+      submitPlayScoreWithRetry,
       clearLastResult,
       isUnlocked,
       getStatus,

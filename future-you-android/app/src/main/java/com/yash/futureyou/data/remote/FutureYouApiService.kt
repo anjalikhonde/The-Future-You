@@ -11,9 +11,16 @@ import retrofit2.http.POST
 import retrofit2.http.Part
 import retrofit2.http.Path
 
+data class ChatMessageDto(
+    val role: String,
+    val content: String
+)
+
 data class ChatRequest(
     val message: String,
-    val sessionId: String = "android-default"
+    val sessionId: String = "android-default",
+    val stream: Boolean = false,
+    val conversationHistory: List<ChatMessageDto> = emptyList()
 )
 
 data class ChatResponse(
@@ -70,6 +77,73 @@ data class RemoteRecordingListResponse(
     val error: String? = null
 )
 
+data class InsightsResponse(
+    val greeting: String? = null,
+    val dailyNudge: String? = null,
+    val reflectionPrompt: String? = null
+)
+
+data class PlayScoreRequest(
+    val userId: String,
+    val levelId: String,
+    val levelNumber: Int,
+    val score: Int,
+    val stars: Int,
+    val xp: Int,
+    val sessionId: String? = null,
+    val displayName: String? = null
+)
+
+data class PlayScoreEntryDto(
+    val userId: String? = null,
+    val name: String? = null,
+    val score: Int = 0,
+    val stars: Int = 0,
+    val xp: Int = 0,
+    val scoreVerified: Boolean? = null,
+    val xpVerified: Boolean? = null,
+    val recordedAt: String? = null
+)
+
+data class PlayScoreResponse(
+    val ok: Boolean = false,
+    val alreadyClaimed: Boolean? = null,
+    val scoreVerified: Boolean? = null,
+    val xpVerified: Boolean? = null,
+    val xpSource: String? = null,
+    val rewardXp: Int? = null,
+    val entry: PlayScoreEntryDto? = null,
+    val error: String? = null
+)
+
+data class LeaderboardEntryDto(
+    val user_id: String = "",
+    val name: String? = null,
+    val score: Int = 0,
+    val stars: Int = 0,
+    val xp: Int = 0,
+    val score_verified: Boolean? = null,
+    val xp_verified: Boolean? = null,
+    val xp_source: String? = null,
+    val recorded_at: String? = null,
+    val demo: Boolean? = null
+)
+
+data class LeaderboardResponse(
+    val levelId: String = "",
+    val entries: List<LeaderboardEntryDto> = emptyList(),
+    val error: String? = null
+)
+
+data class ServerRewardSummaryDto(
+    val userId: String = "",
+    val serverDerivedXp: Int = 0,
+    val verifiedXp: Int = 0,
+    val entriesCount: Int = 0,
+    val clientStateAuthoritative: Boolean = false,
+    val trustModel: String = "unavailable"
+)
+
 interface FutureYouApiService {
     @GET("/")
     suspend fun healthCheck(): Response<String>
@@ -79,6 +153,11 @@ interface FutureYouApiService {
         @Header("Authorization") bearerToken: String,
         @Body request: ChatRequest
     ): Response<ChatResponse>
+
+    @GET("/api/insights")
+    suspend fun getInsights(
+        @Header("Authorization") bearerToken: String
+    ): Response<InsightsResponse>
 
     @Multipart
     @POST("/api/recordings/upload")
@@ -102,4 +181,21 @@ interface FutureYouApiService {
     suspend fun listRecordings(
         @Header("Authorization") bearerToken: String
     ): Response<RemoteRecordingListResponse>
+
+    @POST("/api/play/score")
+    suspend fun savePlayScore(
+        @Header("Authorization") bearerToken: String,
+        @Body request: PlayScoreRequest
+    ): Response<PlayScoreResponse>
+
+    @GET("/api/leaderboard/{levelId}")
+    suspend fun getLeaderboard(
+        @Header("Authorization") bearerToken: String,
+        @Path("levelId") levelId: String
+    ): Response<LeaderboardResponse>
+
+    @GET("/api/play/rewards/summary")
+    suspend fun getPlayRewardsSummary(
+        @Header("Authorization") bearerToken: String
+    ): Response<ServerRewardSummaryDto>
 }

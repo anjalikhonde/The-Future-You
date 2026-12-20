@@ -1,8 +1,8 @@
-# Shared Content Contracts (Stage 2)
+# Shared Content Contracts
 
-> Authoritative specification for *The Future You* canonical curriculum and challenge data shared between Website (`frontend/`) and Native Android (`future-you-android/`).
+> Authoritative specification for *The Future You* canonical curriculum and challenge data shared between Website (`frontend/`), Native Android (`future-you-android/`), and Backend (`backend/`).
 >
-> Related docs: [ARCHITECTURE.md](./ARCHITECTURE.md), [SOURCE_CONTENT_COMPARISON_REPORT.md](./SOURCE_CONTENT_COMPARISON_REPORT.md).
+> Related docs: [ARCHITECTURE.md](./ARCHITECTURE.md), [SCORING_AND_PROGRESSION_CONTRACT.md](./SCORING_AND_PROGRESSION_CONTRACT.md), [shared-content/README.md](../../shared-content/README.md).
 
 ---
 
@@ -29,7 +29,8 @@ shared-content/
 │   └── schema.json                # Play catalog JSON Schema
 ├── scoring/
 │   ├── play-scoring.json          # Configurable scoring thresholds & multipliers
-│   └── progression.json           # Canonical 10 PlayerRanks & streak rules
+│   ├── progression.json           # Canonical 10 PlayerRanks & streak rules
+│   └── test-vectors.json          # 111 golden vectors across 14 calculation domains
 └── scripts/
     ├── json-schema-validator.mjs  # Executable Draft 2020-12 JSON Schema engine
     ├── validate.mjs               # Schema execution + cross-catalog referential validator
@@ -136,7 +137,7 @@ File: `shared-content/version.json`
   - **Unknown Learn `card.kind` within a supported schema/major version**:
     - Web coerces unknown cards to `{ kind: 'concept', text: ... }` (`UNSUPPORTED_CARD_KIND`); Android maps to `LessonCard.Unsupported`.
 
-> Note on Stage 2.1 vs Stage 3 scoring: Android (`SharedContentCatalog`) now loads and version-validates all five synchronized JSON files (`version.json`, `learn/lessons.json`, `play/levels.json`, `scoring/play-scoring.json`, `scoring/progression.json`), while scoring formula unification (`play-scoring.json` runtime parameterization + golden test vectors) remains scoped to Stage 3.
+> Android (`SharedContentCatalog`) loads and version-validates all five synchronized JSON files (`version.json`, `learn/lessons.json`, `play/levels.json`, `scoring/play-scoring.json`, `scoring/progression.json`). Scoring formulas and golden test vectors are unified across Web, Android, and Backend as specified in [SCORING_AND_PROGRESSION_CONTRACT.md](./SCORING_AND_PROGRESSION_CONTRACT.md).
 
 ---
 

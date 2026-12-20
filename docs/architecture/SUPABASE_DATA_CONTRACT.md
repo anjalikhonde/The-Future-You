@@ -1,10 +1,10 @@
-# Supabase Data Contract (Stage 4)
+# Supabase Data Contract
 
 > Authoritative schema, migration, RLS, grant, and RPC contract for *The Future You* (`supabase-organized/supabase/migrations/`), shared by Website (`frontend/`), Native Android (`future-you-android/`), and Backend (`backend/local-processor/`).
 >
-> Linked production project: `lgfrnuzuyammbqxcqgyo` (`ap-south-1`, PostgreSQL `17.6.1.166`, verified `23/23` matched in Stage 3.7).
+> Linked production project: `lgfrnuzuyammbqxcqgyo` (`ap-south-1`).
 >
-> Related docs: [ARCHITECTURE.md](./ARCHITECTURE.md), [SCORING_AND_PROGRESSION_CONTRACT.md](./SCORING_AND_PROGRESSION_CONTRACT.md), [STAGE3_FINAL_SIGNOFF_AND_CUTOVER_CHECKLIST.md](./STAGE3_FINAL_SIGNOFF_AND_CUTOVER_CHECKLIST.md).
+> Related docs: [ARCHITECTURE.md](./ARCHITECTURE.md), [SCORING_AND_PROGRESSION_CONTRACT.md](./SCORING_AND_PROGRESSION_CONTRACT.md), [SYNC_STRATEGY.md](./SYNC_STRATEGY.md).
 
 ---
 
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. Stage 3 Cross-Platform Progress & Reward Tables
+## 2. Cross-Platform Progress & Reward Tables
 
 | Table | Primary Key | RLS | `authenticated` Grants | `anon` / `PUBLIC` | `service_role` | Purpose |
 |---|---|---|---|---|---|---|
@@ -31,7 +31,7 @@
 | `public.play_score_sessions` | `(user_id, session_id)` | Enabled (`auth.uid() = user_id`) | **`SELECT` only** | None | `ALL` | Atomic server-side idempotency registry preventing duplicate XP and cross-level `sessionId` reuse |
 | `public.server_reward_ledger` | `(user_id, session_id)` | Enabled (`auth.uid() = user_id`) | **`SELECT` only** | None | `ALL` | Tamper-resistant append ledger of server-derived rewards (`verified = false` until independent telemetry verification exists) |
 
-### Triggers on Stage 3 Tables
+### Triggers on Progress Tables
 - `set_updated_at_learn_progress` (`BEFORE UPDATE` → `public.handle_updated_at()`)
 - `set_updated_at_play_level_progress` (`BEFORE UPDATE` → `public.handle_updated_at()`)
 - `set_updated_at_play_user_state` (`BEFORE UPDATE` → `public.handle_updated_at()`)
@@ -56,19 +56,18 @@ Defined in `20261218000004_tighten_grants_and_cross_level_rpc.sql`:
 
 ## 4. Client Type Definitions
 
-- **Website (`frontend/src/integrations/supabase/types.ts`):** Aligned to all 6 Stage 3 tables (including `play_scores.score_verified`, `xp_verified`, `last_session_id`) plus `submit_play_score` RPC signature.
+- **Website (`frontend/src/integrations/supabase/types.ts`):** Aligned to all 6 progress/reward tables (including `play_scores.score_verified`, `xp_verified`, `last_session_id`) plus `submit_play_score` RPC signature.
 - **Android (`future-you-android/.../SupabaseProgressApi.kt`):** Kotlin DTOs map directly to `learn_progress`, `play_level_progress`, and `play_user_state` via PostgREST with owner JWT.
 - **Backend (`backend/local-processor/server.js`):** Uses `SUPABASE_SERVICE_ROLE_KEY` exclusively server-side; never shipped to Website or Android bundles.
 
 ---
 
-## 5. Known Legacy Security Observations (Pre-Stage 3 Migrations)
+## 5. Known Legacy Migration Caveats
 
 Do not rewrite already-applied historical migrations on production; track remediation as future additive migrations requiring explicit operator approval:
 
 1. `20241116000003_setup_cron_job.sql` and `20241116000004_add_email_notifications.sql` reference hardcoded project URL and literal fallback strings (`'default-secret'` / `'default-key'`). Verify production Vault/app settings override these in Supabase Dashboard.
 2. `20241116000002_add_user_roles_and_uploads.sql` defines `recordings_queue` view joining `profiles` and `recordings`. Confirm view privileges (`security_invoker`) in production before exposing additional query paths.
-3. All Stage 3 tables and RPCs were freshly verified in live production DDL via `supabase db dump --linked --schema public` (Stage 3.7, `2026-12-19`).
 
 ---
 

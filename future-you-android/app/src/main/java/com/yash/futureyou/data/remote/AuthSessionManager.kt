@@ -156,6 +156,8 @@ class DataStoreAuthSessionManager internal constructor(
     private val ioScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val gson = Gson()
 
+    private val endpointStateLock = Any()
+
     @Volatile
     private var cachedEndpointMode: EndpointMode = EndpointMode.DEFAULT
 
@@ -205,15 +207,17 @@ class DataStoreAuthSessionManager internal constructor(
     }
 
     private suspend fun refreshCachedEndpointMode() {
-        val startVersion = endpointModeVersion
+        val startVersion = synchronized(endpointStateLock) { endpointModeVersion }
         runCatching {
             val prefs = dataStore.data.first()
             val mode = runCatching {
                 EndpointMode.valueOf(prefs[Keys.ENDPOINT_MODE] ?: EndpointMode.DEFAULT.name)
             }.getOrDefault(EndpointMode.DEFAULT)
-            if (endpointModeVersion == startVersion) {
-                cachedEndpointMode = mode
-                endpointModeLoaded = true
+            synchronized(endpointStateLock) {
+                if (endpointModeVersion == startVersion) {
+                    cachedEndpointMode = mode
+                    endpointModeLoaded = true
+                }
             }
         }
     }
@@ -315,24 +319,23 @@ class DataStoreAuthSessionManager internal constructor(
     }
 
     override val endpointMode: Flow<EndpointMode> = dataStore.data.map { prefs ->
-        val mode = runCatching {
+        runCatching {
             EndpointMode.valueOf(prefs[Keys.ENDPOINT_MODE] ?: EndpointMode.DEFAULT.name)
         }.getOrDefault(EndpointMode.DEFAULT)
-        cachedEndpointMode = mode
-        endpointModeLoaded = true
-        mode
     }
 
     override fun getActiveBaseUrl(): String {
         if (!BuildConfig.DEBUG) {
             return BuildConfig.API_BASE_URL
         }
-        if (!endpointModeLoaded) {
+        val loaded = synchronized(endpointStateLock) { endpointModeLoaded }
+        if (!loaded) {
             runBlocking(ioDispatcher) {
                 refreshCachedEndpointMode()
             }
         }
-        return when (cachedEndpointMode) {
+        val mode = synchronized(endpointStateLock) { cachedEndpointMode }
+        return when (mode) {
             EndpointMode.DEFAULT -> BuildConfig.API_BASE_URL
             EndpointMode.EMULATOR -> BuildConfig.EMULATOR_API_BASE_URL
             EndpointMode.PHYSICAL_DEVICE -> BuildConfig.DEVICE_API_BASE_URL
@@ -341,11 +344,13 @@ class DataStoreAuthSessionManager internal constructor(
 
     override suspend fun setEndpointMode(mode: EndpointMode) {
         val safeMode = if (BuildConfig.DEBUG) mode else EndpointMode.DEFAULT
-        endpointModeVersion += 1L
-        cachedEndpointMode = safeMode
-        endpointModeLoaded = true
         dataStore.edit { prefs ->
             prefs[Keys.ENDPOINT_MODE] = safeMode.name
+        }
+        synchronized(endpointStateLock) {
+            endpointModeVersion += 1L
+            cachedEndpointMode = safeMode
+            endpointModeLoaded = true
         }
     }
 

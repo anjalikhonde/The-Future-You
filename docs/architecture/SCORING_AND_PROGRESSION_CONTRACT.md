@@ -114,6 +114,6 @@ Both `computeXpTrustBreakdown` in `playScoring.ts` and `PlayScoring.kt` preserve
 
 ## 6. Rollout and Follow-Up Boundaries
 
-- **Production cutover:** Production Supabase migrations `20261218000001..004` are live (`23/23` matched). Deploying the backend (`backend/local-processor`) and promoting the matching website (`frontend/`) build still require explicit operator approval.
+- **Production cutover:** The repository defines 23 canonical migrations, including `20261218000001..004`; this document does not assert externally verified production state. Apply production migrations only through the mandatory checklist in [docs/deployment/DEPLOYMENT.md](../deployment/DEPLOYMENT.md) (verified backup/PITR, read-only preflight, explicit owner approval, post-deploy checks, and recovery plan). Deploying the backend (`backend/local-processor`) and promoting the matching website (`frontend/`) build still require explicit operator approval.
 - **Legacy client compatibility:** Legacy web clients that do not send `sessionId` receive HTTP `400` from `/api/play/score`; promote the matching website build alongside the backend release.
 - **Local telemetry verification:** Independent audio/video telemetry verification is required before `score_verified` / `xp_verified` can transition from `false` to `true`.

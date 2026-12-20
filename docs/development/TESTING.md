@@ -63,15 +63,17 @@ Requires Docker and the Supabase CLI (`supabase start` stack). It applies the ca
 
 ## CI Jobs
 
+CI runs on pull requests targeting `main` and on pushes to `main`. Path classification is defined in `.github/workflows/ci.yml`; changes to `.github/workflows/ci.yml` itself trigger every area.
+
 | Job | Triggers on changes to | What it runs |
 |---|---|---|
-| `root` | root `package*.json`, `ci.yml` | `npm ci --ignore-scripts` lockfile check |
-| `shared-content` | `shared-content/`, client/backend changes | validate, unit tests, Android asset parity |
-| `frontend` | `frontend/`, `shared-content/` | `tsc --noEmit`, Vitest, production build |
-| `backend` | `backend/`, `shared-content/`, `Dockerfile.worker` | `pnpm install --frozen-lockfile`, `pnpm test` |
-| `android` | `future-you-android/`, `shared-content/` | unit tests, debug APK, instrumentation compile |
-| `supabase-migrations` | `supabase-organized/` | canonical migration directory, count (`>= 23`), non-empty SQL, unique prefixes |
-| `supabase-postgres` | `supabase-organized/`, `backend/`, `shared-content/` | local PostgreSQL 17 + RPC/RLS E2E |
+| `root` | root `package*.json`, `.github/workflows/ci.yml` | `npm ci --ignore-scripts` lockfile check |
+| `shared-content` | `shared-content/`, `.github/workflows/ci.yml`, `Dockerfile.worker`, or any of `frontend/`, `backend/`, `future-you-android/` | validate, unit tests, Android asset parity |
+| `frontend` | `frontend/`, `shared-content/`, `.github/workflows/ci.yml` | `tsc --noEmit`, Vitest, production build |
+| `backend` | `backend/`, `shared-content/`, `Dockerfile.worker`, `.github/workflows/ci.yml` | `pnpm install --frozen-lockfile`, `pnpm test` |
+| `android` | `future-you-android/`, `shared-content/`, `.github/workflows/ci.yml` | unit tests, debug APK, instrumentation compile |
+| `supabase-migrations` | `supabase-organized/`, `.github/workflows/ci.yml` | canonical migration directory, count (`>= 23`), non-empty SQL, unique prefixes |
+| `supabase-postgres` | `supabase-organized/`, `backend/`, `shared-content/`, `Dockerfile.worker`, `.github/workflows/ci.yml` | local PostgreSQL 17 + RPC/RLS E2E |
 | `ci-required-gate` | always | aggregate required status check |
 
 ## Environment Limits

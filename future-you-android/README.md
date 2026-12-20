@@ -1,6 +1,6 @@
 # The Future You — Native Android
 
-Kotlin + Jetpack Compose app using Room (`version = 4`, explicit migrations, no destructive fallback), Hilt, WorkManager, and Keystore-backed token storage. It shares Supabase identity, progress tables, and canonical content with the web app.
+Kotlin + Jetpack Compose app using Room (`version = 4`, shared production builder with explicit `1 -> 2 -> 3 -> 4` migrations and no destructive fallback), Hilt, WorkManager, and Keystore-backed token storage. It shares Supabase identity, progress tables, and canonical content with the web app.
 
 ## Stack and Structure
 
@@ -10,17 +10,29 @@ Kotlin + Jetpack Compose app using Room (`version = 4`, explicit migrations, no 
 - `di/` — Hilt modules.
 - Supported capabilities: Google Credential Manager sign-in with nonce verification, encrypted session storage, offline-first Learn/Play, recording upload and progress sync via WorkManager. The rich web course (`course-blocks.json`) is web-only; Android uses the canonical 7-card `lessons.json` contract.
 
-## Build
+## Build and Configuration
 
 Requirements: JDK 17 and an Android SDK. Do not commit `local.properties` or signing credentials.
+
+Build-time properties are read from Gradle project properties (`-P...`), `local.properties`, environment variables, then defaults (`app/build.gradle.kts`):
+
+| Property | Environment variable | Default | Purpose |
+|---|---|---|---|
+| `supabase.url` | `SUPABASE_URL` | empty | Supabase project URL for auth/progress sync |
+| `supabase.anon.key` | `SUPABASE_ANON_KEY` | empty | Public/anon key; never a service-role key |
+| `google.web.client.id` | `GOOGLE_WEB_CLIENT_ID` | empty | Google OAuth web client ID for sign-in |
+| `api.base.url` | `API_BASE_URL` | emulator URL | Debug default API base URL |
+| `emulator.api.base.url` | `EMULATOR_API_BASE_URL` | `http://10.0.2.2:3001/` | Debug "Emulator" endpoint mode |
+| `device.api.base.url` | `DEVICE_API_BASE_URL` | `http://127.0.0.1:3001/` | Debug "Device" endpoint mode |
+| `release.api.base.url` | `RELEASE_API_BASE_URL` | `https://api.thefutureyou.app/` | Release API base URL |
+
+The emulator reaches the host backend at `http://10.0.2.2:3001/`. For USB devices, use `adb reverse tcp:3001 tcp:3001` with the default `http://127.0.0.1:3001/`; debug cleartext HTTP is only permitted for `10.0.2.2`, `127.0.0.1`, and `localhost`, so a LAN target needs an HTTPS URL (and backend `HOST=0.0.0.0` plus firewall access). Release signing uses `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` environment variables; the release OAuth SHA-1 allowlist is configured in Google Cloud Console by the operator. See [docs/development/SETUP.md](../docs/development/SETUP.md) for the full setup steps.
 
 ```bash
 cd future-you-android
 ./gradlew assembleDebug                      # Windows: .\gradlew.bat assembleDebug
 ./gradlew testDebugUnitTest assembleDebug compileDebugAndroidTestKotlin --console=plain
 ```
-
-Release signing and Google OAuth client IDs are external configuration; the OAuth SHA-1 allowlist for the release signing key is configured in Google Cloud Console by the operator.
 
 ## Shared Content
 
@@ -44,7 +56,7 @@ The rich Web course `shared-content/learn/course-blocks.json` is additive and no
 
 ## Offline and Account Safety Rules
 
-- Never add `.fallbackToDestructiveMigration()` to Room.
+- Never add `.fallbackToDestructiveMigration()` to Room; the Hilt production provider uses `FutureYouDatabase.getInstance` / `ALL_MIGRATIONS` so every builder shares the complete migration chain and unsupported versions fail instead of wiping data.
 - Exclude `datastore/future_you_auth.preferences_pb` from backup/transfer rules.
 - On sign-in, merge `LOCAL_SCOPE` rows into the Supabase UUID and clear migrated `LOCAL_SCOPE` rows so accounts stay isolated.
 - Never trust client-supplied XP as authoritative; scoring sync uses `sessionId` idempotency and quarantines permanent `409` conflicts.
@@ -52,8 +64,8 @@ The rich Web course `shared-content/learn/course-blocks.json` is additive and no
 
 ## Tests
 
-- Unit tests (`app/src/test`) cover shared-content loading, Room migrations, progress merging/sync/timestamps, auth nonce/session, and Play scoring. 12 test classes are configured to run on the JVM.
-- Instrumentation tests (`app/src/androidTest`) cover Keystore migration, WorkManager scheduling, and recording ownership; CI compiles them with `compileDebugAndroidTestKotlin` but does not run them on a device.
+- Unit tests (`app/src/test`) cover shared-content loading, Room migration SQL and production Hilt builder migration-chain guards, progress merging/sync/timestamps, auth nonce/session, and Play scoring. 12 test classes are configured to run on the JVM.
+- Instrumentation tests (`app/src/androidTest`) cover Keystore migration, WorkManager scheduling, recording ownership, Room v3 -> v4 data preservation, and unsupported future-version fail-safe behavior; CI compiles them with `compileDebugAndroidTestKotlin` but does not run them on a device.
 
 ## Related Docs
 

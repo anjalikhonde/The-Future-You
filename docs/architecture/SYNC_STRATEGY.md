@@ -19,7 +19,7 @@
 
 ## 2. Android Sync Architecture (`future-you-android/`)
 
-- **Local persistence:** Room `FutureYouDatabase` (`version = 4`), explicit migrations `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, **zero destructive fallback**.
+- **Local persistence:** Room `FutureYouDatabase` (`version = 4`), explicit migrations `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4` registered through the shared production builder (`ALL_MIGRATIONS`; Hilt uses `getInstance`), **zero destructive fallback**.
 - **Pending Play Score Queue (`pending_play_score_sync`):**
   - `syncState`: `PENDING` | `CONFLICT_FAILED` | `SYNCED`.
   - Transient errors (`408`, `429`, `5xx`, `IOException`): remain `PENDING`, retry with bounded exponential backoff (`30s` base, `MAX_AUTO_RETRY_ATTEMPTS = 5`) via WorkManager (`ProgressSyncWorker`).

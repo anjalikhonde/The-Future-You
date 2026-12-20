@@ -55,10 +55,12 @@ Common optional values:
 | `PORT` | `3001` | HTTP port |
 | `HOST` | `0.0.0.0` | Bind address; use `127.0.0.1` to restrict to localhost |
 | `CORS_ORIGINS` | empty (allow all) | Comma-separated allowed origins |
-| `GEMINI_API_KEY` | empty | Enables Gemini for `/api/chat`; local fallback without it |
-| `HUGGING_FACE_API_KEY` / `HUGGINGFACE_TOKEN` | empty | Optional AI provider keys |
-| `ENABLE_QUEUE` | `false` | Leave `false` for local API use; only one worker should poll the queue |
+| `GEMINI_API_KEY` | empty | Enables Gemini for `/api/chat`; local fallback without it (`VITE_GEMINI_API_KEY` is accepted as a fallback) |
+| `ENABLE_QUEUE` | `false` | Leave `false` for local API use; run queue processing in at most one dedicated worker |
 | `TMP_DIR`, `UPLOADS_DIR`, `DATA_DIR` | `tmp`, `uploads`, `data` | Runtime directories relative to `backend/local-processor/` |
+| `AUTH_CACHE_TTL_MS` | `15000` | Auth cache TTL in milliseconds, clamped to `0..60000` |
+
+`.env.example` also contains `HUGGING_FACE_API_KEY`, `HUGGINGFACE_TOKEN`, `SUPABASE_PROJECT_ID`, and `APP_BASE_URL`; current `server.js` does not read those keys (`APP_BASE_URL` is used by Supabase Edge Functions). See [backend/local-processor/README.md](../../backend/local-processor/README.md) for worker lease/retention variables.
 
 Health check: `GET http://localhost:3001/` returns `200` with `Local Processor is running!`.
 
@@ -68,12 +70,26 @@ FFmpeg and Python are only needed when `ENABLE_QUEUE=true`. See [backend/local-p
 
 Prerequisites: JDK 17 and an Android SDK with platform/build tools installed. Set `ANDROID_HOME` or create `future-you-android/local.properties` (not committed).
 
+Build-time configuration is resolved in this order: Gradle project property (`-P...`), `future-you-android/local.properties`, environment variable, then default (`future-you-android/app/build.gradle.kts`). Put local values in `local.properties` or pass environment variables/Gradle properties; never commit real keys or signing credentials.
+
+| Property | Environment variable | Default | Purpose |
+|---|---|---|---|
+| `supabase.url` | `SUPABASE_URL` | empty | Supabase project URL; required for auth and progress sync |
+| `supabase.anon.key` | `SUPABASE_ANON_KEY` | empty | Supabase public/anon key; never use the service-role key |
+| `google.web.client.id` | `GOOGLE_WEB_CLIENT_ID` | empty | Google OAuth web client ID for Credential Manager sign-in |
+| `api.base.url` | `API_BASE_URL` | emulator URL | Debug build default API base URL |
+| `emulator.api.base.url` | `EMULATOR_API_BASE_URL` | `http://10.0.2.2:3001/` | Debug "Emulator" endpoint-mode URL |
+| `device.api.base.url` | `DEVICE_API_BASE_URL` | `http://127.0.0.1:3001/` | Debug "Device" endpoint-mode URL |
+| `release.api.base.url` | `RELEASE_API_BASE_URL` | `https://api.thefutureyou.app/` | Release build API base URL |
+
 ```bash
 cd future-you-android
 ./gradlew assembleDebug            # Windows: .\gradlew.bat assembleDebug
 ```
 
-Open the `future-you-android/` project in Android Studio for a device/emulator run. Release signing credentials and Google OAuth client IDs are external configuration and must never be committed. See [future-you-android/README.md](../../future-you-android/README.md).
+Open the `future-you-android/` project in Android Studio for a device/emulator run. The Android emulator reaches the host machine's `localhost:3001` backend at `http://10.0.2.2:3001/` (the default `emulator.api.base.url` and debug default). For a physical device over USB, run `adb reverse tcp:3001 tcp:3001` and use the default `device.api.base.url` (`http://127.0.0.1:3001/`), or configure an HTTPS URL for a host on the LAN (debug cleartext HTTP is only allowed for `10.0.2.2`, `127.0.0.1`, and `localhost`). If the device targets a LAN address, ensure the backend binds `HOST=0.0.0.0` and the host firewall allows the port. Debug builds expose endpoint-mode switching in Profile (`Default`/`Emulator`/`Device`); release builds always use `API_BASE_URL` from `release.api.base.url`.
+
+Release signing reads `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` from the environment; Google OAuth SHA-1 allowlisting is configured in Google Cloud Console. See [future-you-android/README.md](../../future-you-android/README.md).
 
 ## 4. Shared Content
 

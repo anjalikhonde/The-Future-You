@@ -119,14 +119,35 @@ class RoomMigrationUnitTest {
     }
 
     @Test
-    fun databaseBuilderDisablesDestructiveUpgradeFallback() {
+    fun productionBuilderRegistersCompleteMigrationChainAndDisablesDestructiveFallback() {
+        assertEquals(
+            listOf(1 to 2, 2 to 3, 3 to 4),
+            FutureYouDatabase.ALL_MIGRATIONS.map { it.startVersion to it.endVersion }
+        )
+
         val dbSource = File("src/main/java/com/yash/futureyou/data/local/FutureYouDatabase.kt")
         assertTrue("Expected FutureYouDatabase.kt at ${dbSource.absolutePath}", dbSource.exists())
-        val text = dbSource.readText()
+        val dbText = dbSource.readText()
         assertFalse(
             "FutureYouDatabase must never silently wipe user data with fallbackToDestructiveMigration()",
-            text.contains("fallbackToDestructiveMigration")
+            dbText.contains("fallbackToDestructiveMigration")
         )
-        assertTrue(text.contains(".addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)"))
+        assertTrue(dbText.contains(".addMigrations(*ALL_MIGRATIONS)"))
+
+        val moduleSource = File("src/main/java/com/yash/futureyou/di/DatabaseModule.kt")
+        assertTrue("Expected DatabaseModule.kt at ${moduleSource.absolutePath}", moduleSource.exists())
+        val moduleText = moduleSource.readText()
+        assertFalse(
+            "Hilt must not build a separate Room database with its own migration list",
+            moduleText.contains("Room.databaseBuilder")
+        )
+        assertFalse(
+            "Hilt must never silently wipe user data with fallbackToDestructiveMigration()",
+            moduleText.contains("fallbackToDestructiveMigration")
+        )
+        assertTrue(
+            "Hilt production provider must use the shared FutureYouDatabase builder",
+            moduleText.contains("FutureYouDatabase.getInstance(context)")
+        )
     }
 }

@@ -660,7 +660,7 @@ class ProgressSyncRepository internal constructor(
                 xp = dto.xp,
                 currentCardIndex = dto.currentCardIndex,
                 completedAt = dto.completedAt,
-                updatedAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = ProgressMerger.parseTimestampToEpochMs(dto.updatedAt),
                 pendingSync = false
             )
         }
@@ -764,7 +764,7 @@ class ProgressSyncRepository internal constructor(
                 longestStreak = remoteDto.longestStreak,
                 lastActiveDate = remoteDto.lastActiveDate,
                 claimedSessions = remoteDto.claimedSessions.toSet(),
-                updatedAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = ProgressMerger.parseTimestampToEpochMs(remoteDto.updatedAt),
                 pendingSync = false
             )
             ProgressMerger.mergePlayUserState(localState, remoteState)

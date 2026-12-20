@@ -6,7 +6,7 @@
 
 ## 1. Branch Topology (Current)
 
-- **`main`**: Production website/backend branch (`origin/main` baselined at `749851af4dbba5a0a7562a6edd8a6466ca615dd9` for the cross-platform integration PR). Deployed to Vercel Production (`the-future-you.vercel.app`). **Do not merge directly or force-push.**
+- **`main`**: Production website/backend branch (`origin/main` `2dee40e2d64a46070ac5cd280a5fb29a1c3283e5` merged into the cross-platform integration PR; initial baseline `749851af4dbba5a0a7562a6edd8a6466ca615dd9`). Deployed to Vercel Production (`the-future-you.vercel.app`). **Do not merge directly or force-push.**
 - **`android`**: Active cross-platform integration & native Android branch (`origin/android`). Contains Stages 0–9 architectural alignment, `shared-content/`, Stage 3 backend/DB migrations, and native Android client.
 - **Historical note (`71dd413e`):** Commit `71dd413e` previously incorporated `origin/main` contents as a single-parent commit without recording a second merge parent. A naive `git merge main` or `git rebase main` will trigger false conflicts back to `5d705db`. Always perform future `android` -> `main` integration via a reviewed PR on a dedicated temporary integration branch (`git diff origin/main...origin/android` review first), never by force-pushing or rewriting history.
 

@@ -262,7 +262,9 @@ export const syncLearnProgress = async (
     const cloud = await syncLearnProgressWithSupabase(userId, localMap);
     if (!cloud) return { ok: false, progress: localProgress };
 
-    const mergedAll: Record<string, LearnProgress> = { ...localProgress };
+    // Re-read local progress after the await so saves made during sync are not overwritten.
+    const freshLocal = loadLearnProgress(userId);
+    const mergedAll: Record<string, LearnProgress> = { ...freshLocal };
     for (const [lessonId, entry] of Object.entries(cloud)) {
       const canonicalId = getCanonicalLearnLessonId(lessonId);
       if (!canonicalId) continue;
@@ -289,7 +291,17 @@ export const syncLearnProgress = async (
 
     if (storage) {
       try {
-        storage.removeItem(pendingSyncKey(userId));
+        // Keep markers for lessons edited while the upload was in flight.
+        const stillPending = getPendingLearnSyncIds(userId).filter((id) => {
+          const canonicalId = getCanonicalLearnLessonId(id);
+          if (!canonicalId) return false;
+          return JSON.stringify(freshLocal[canonicalId] ?? null) !== JSON.stringify(localProgress[canonicalId] ?? null);
+        });
+        if (stillPending.length > 0) {
+          storage.setItem(pendingSyncKey(userId), JSON.stringify(stillPending));
+        } else {
+          storage.removeItem(pendingSyncKey(userId));
+        }
       } catch {
         // Ignore storage error
       }

@@ -217,6 +217,30 @@ describe('Learn canonical catalog, user-scoped persistence & cloud sync', () => 
     });
   });
 
+  it('preserves saves made while a sync upload is in flight and keeps them pending', async () => {
+    const userId = 'user-race';
+    saveLearnProgress('storytelling-car', { currentCardIndex: 2 }, userId);
+    mockSyncLearnProgressWithSupabase.mockImplementationOnce(async () => {
+      // Simulate a user advancing while the network request is in flight.
+      saveLearnProgress('storytelling-car', { currentCardIndex: 5 }, userId);
+      return {
+        'storytelling-car': {
+          done: false,
+          stars: 0,
+          xp: 0,
+          currentCardIndex: 3,
+          completedAt: null,
+        },
+      };
+    });
+
+    const result = await syncLearnProgress(userId);
+    expect(result.ok).toBe(true);
+    expect(result.progress['storytelling-car']?.currentCardIndex).toBe(5);
+    expect(loadLearnProgress(userId)['storytelling-car']?.currentCardIndex).toBe(5);
+    expect(getPendingLearnSyncIds(userId)).toEqual(['storytelling-car']);
+  });
+
   it('mergeLearnProgressRecords is commutative and monotonic', () => {
     const a = { currentCardIndex: 2, stars: 3, xp: 10, done: false };
     const b = { currentCardIndex: 5, stars: 1, xp: 40, done: true, completedAt: '2026-12-12T00:00:00.000Z' };

@@ -6,6 +6,9 @@ import com.yash.futureyou.data.play.LevelProgress
 import com.yash.futureyou.data.play.LevelStatus
 import com.yash.futureyou.data.play.PlayScoring
 import com.yash.futureyou.data.play.PlayUserState
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.max
 
 /**
@@ -162,6 +165,28 @@ object ProgressMerger {
             updatedAtEpochMs = max(local.updatedAtEpochMs, remote.updatedAtEpochMs),
             pendingSync = local.pendingSync
         )
+    }
+
+    /** Parse PostgREST/ISO-8601 timestamps (including microsecond precision and offsets). */
+    fun parseTimestampToEpochMs(raw: String?): Long {
+        val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return 0L
+        val normalized = clean.replace(Regex("\\.(\\d{3})\\d+"), ".$1")
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    isLenient = false
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(normalized)
+            }.getOrNull()
+            if (parsed != null) return parsed.time
+        }
+        return 0L
     }
 
     private fun pickEarliestNonBlank(a: String?, b: String?): String? {

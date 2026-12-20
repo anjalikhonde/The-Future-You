@@ -167,12 +167,18 @@ private data class LearnCatalogDto(
     val schemaVersion: Int? = null,
     val contentVersion: String? = null,
     val lessons: List<LessonDto>? = null,
-    val legacyRouteAliases: List<LegacyAliasDto>? = null
+    val legacyRouteAliases: List<LegacyAliasDto>? = null,
+    val standaloneLegacyRoutes: List<StandaloneLegacyRouteDto>? = null
 )
 
 private data class LegacyAliasDto(
     val legacyId: String,
     val canonicalId: String
+)
+
+private data class StandaloneLegacyRouteDto(
+    val routeId: String? = null,
+    val relatedCanonicalId: String? = null
 )
 
 private data class LessonDto(
@@ -561,6 +567,11 @@ object SharedContentCatalog {
             }
             learnDto.legacyRouteAliases.orEmpty().forEach { alias ->
                 aliases[alias.legacyId] = alias.canonicalId
+            }
+            learnDto.standaloneLegacyRoutes.orEmpty().forEach { route ->
+                val routeId = route.routeId?.takeIf { it.isNotBlank() } ?: return@forEach
+                val canonicalId = route.relatedCanonicalId?.takeIf { it.isNotBlank() } ?: return@forEach
+                aliases[routeId] = canonicalId
             }
 
             val gameHowToMap = playDto.gameHowTo.orEmpty()

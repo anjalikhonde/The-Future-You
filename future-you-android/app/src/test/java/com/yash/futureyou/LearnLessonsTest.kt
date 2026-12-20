@@ -40,5 +40,7 @@ class LearnLessonsTest {
         assertEquals("five-habits-to-stop", FlashLessonsData.canonicalId("habits-to-stop"))
         assertEquals("storytelling-car", FlashLessonsData.canonicalId("storytelling-with-car"))
         assertEquals("using-humor", FlashLessonsData.canonicalId("tone-and-expression"))
+        assertEquals("clean-speech", FlashLessonsData.canonicalId("cutting-filler-words"))
+        assertEquals("steady-pace", FlashLessonsData.canonicalId("finding-your-pace"))
     }
 }

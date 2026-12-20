@@ -1,7 +1,6 @@
 package com.yash.futureyou.di
 
 import android.content.Context
-import androidx.room.Room
 import com.yash.futureyou.data.local.FutureYouDatabase
 import com.yash.futureyou.data.local.dao.ProgressDao
 import com.yash.futureyou.data.local.dao.RecordingDao
@@ -20,14 +19,8 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): FutureYouDatabase {
-        return Room.databaseBuilder(
-            context,
-            FutureYouDatabase::class.java,
-            "futureyou.db"
-        )
-            .addMigrations(FutureYouDatabase.MIGRATION_1_2, FutureYouDatabase.MIGRATION_2_3)
-            .fallbackToDestructiveMigration()
-            .build()
+        // Share the production builder so Hilt always registers every migration.
+        return FutureYouDatabase.getInstance(context)
     }
 
     @Provides

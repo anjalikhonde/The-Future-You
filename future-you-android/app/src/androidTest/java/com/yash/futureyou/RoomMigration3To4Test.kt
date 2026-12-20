@@ -19,7 +19,8 @@ import java.util.UUID
 
 /**
  * Instrumented Room migration test exercising a genuine SQLite v3 fixture upgraded through
- * [FutureYouDatabase.MIGRATION_3_4] and validated by Room's schema verifier.
+ * the production [FutureYouDatabase.buildDatabase] builder and [FutureYouDatabase.MIGRATION_3_4],
+ * validated by Room's schema verifier.
  */
 @RunWith(AndroidJUnit4::class)
 class RoomMigration3To4Test {
@@ -159,6 +160,77 @@ class RoomMigration3To4Test {
                 assertEquals(0, dao.getConflictScores("user-b").size)
             } finally {
                 migratedDb.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun unsupportedMigrationFailsWithoutRecreatingDatabase() {
+        val dbName = "room_mig_unsupported_${UUID.randomUUID()}.db"
+        try {
+            val v5Helper = FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration.builder(context)
+                    .name(dbName)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(5) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            db.execSQL(
+                                """
+                                CREATE TABLE IF NOT EXISTS `pending_play_score_sync` (
+                                    `sessionId` TEXT NOT NULL, `userScope` TEXT NOT NULL,
+                                    `levelId` TEXT NOT NULL, `levelNumber` INTEGER NOT NULL,
+                                    `score` INTEGER NOT NULL, `stars` INTEGER NOT NULL,
+                                    `xp` INTEGER NOT NULL, `displayName` TEXT,
+                                    `attempts` INTEGER NOT NULL, `lastError` TEXT,
+                                    `createdAtEpochMs` INTEGER NOT NULL, `synced` INTEGER NOT NULL,
+                                    `syncState` TEXT NOT NULL,
+                                    PRIMARY KEY(`sessionId`)
+                                )
+                                """.trimIndent()
+                            )
+                            db.execSQL(
+                                "INSERT INTO pending_play_score_sync VALUES ('sess-future','user-a','level-calm-grounded',1,85,3,40,'Alice',2,NULL,1735689600000,0,'PENDING')"
+                            )
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    })
+                    .build()
+            )
+            v5Helper.writableDatabase.close()
+            v5Helper.close()
+
+            val openResult = runCatching {
+                val db = FutureYouDatabase.buildDatabase(context, dbName)
+                try {
+                    db.openHelper.writableDatabase
+                } finally {
+                    db.close()
+                }
+            }
+            assertTrue("Expected unsupported migration to fail without destructive fallback", openResult.isFailure)
+            assertTrue(
+                "Expected IllegalStateException, got ${openResult.exceptionOrNull()}",
+                openResult.exceptionOrNull() is IllegalStateException
+            )
+
+            val rawHelper = FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration.builder(context)
+                    .name(dbName)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(5) {
+                        override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    })
+                    .build()
+            )
+            try {
+                rawHelper.writableDatabase.query("SELECT COUNT(*) FROM pending_play_score_sync").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(1, cursor.getInt(0))
+                }
+            } finally {
+                rawHelper.close()
             }
         } finally {
             context.deleteDatabase(dbName)

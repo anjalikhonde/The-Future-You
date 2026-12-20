@@ -184,6 +184,12 @@ abstract class FutureYouDatabase : RoomDatabase() {
             }
         }
 
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4
+        )
+
         @Volatile
         private var INSTANCE: FutureYouDatabase? = null
 
@@ -193,7 +199,7 @@ abstract class FutureYouDatabase : RoomDatabase() {
                 FutureYouDatabase::class.java,
                 dbName
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(*ALL_MIGRATIONS)
                 .build()
 
         fun getInstance(context: Context): FutureYouDatabase {
